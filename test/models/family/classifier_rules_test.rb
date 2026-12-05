@@ -36,7 +36,7 @@ class Family::ClassifierRulesTest < ActiveSupport::TestCase
   test "an AI rule that's off sends nothing to the AI" do
     uncategorized("Starbucks Coffee")
 
-    assert_no_enqueued_jobs(only: [ AutoCategorizeJob, AutoDetectMerchantsJob ]) do
+    assert_no_enqueued_jobs(only: Ai::GenerationJob) do
       ApplyRulesJob.perform_now(@family)
     end
   end
@@ -45,9 +45,11 @@ class Family::ClassifierRulesTest < ActiveSupport::TestCase
     uncategorized("Starbucks Coffee")
     @family.set_classifier_rule_active!("auto_categorize", true)
 
-    assert_enqueued_jobs 1, only: AutoCategorizeJob do
+    assert_enqueued_jobs 1, only: Ai::GenerationJob do
       ApplyRulesJob.perform_now(@family)
     end
+    run = Ai::GenerationRun.find(enqueued_jobs.last["arguments"].second["run_id"])
+    assert_equal "categorize", run.feature.to_s
   end
 
   test "an added rule goes in at the top, the others moving down" do

@@ -24,7 +24,7 @@ class MiniApp::Ai
     end
 
     def provider
-      Provider::Registry.preferred_llm_provider
+      Assistant.builtin_provider
     rescue Provider::Error, Provider::Registry::Error
       nil
     end

@@ -286,9 +286,9 @@ class Transaction::CounterpartyParserTest < ActiveSupport::TestCase
       "\xFF\xFE broken bytes A/C 1234".dup.force_encoding("BINARY")
     ]
 
-    elapsed = Benchmark.realtime do
-      inputs.each { |text| assert_kind_of Transaction::CounterpartyParser::Result, parse(text) }
-    end
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    inputs.each { |text| assert_kind_of Transaction::CounterpartyParser::Result, parse(text) }
+    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
     assert elapsed < 1, "parsing took #{elapsed}s"
   end
   test "SELF and OWN ACCOUNT count only in a transfer" do

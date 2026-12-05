@@ -71,16 +71,17 @@ type the balances, holdings, trades or bills into Sure by hand.
 
 - `PdfImport` (`app/models/pdf_import.rb`) with `ProcessPdfJob`
   (`app/jobs/process_pdf_job.rb`): uploads a PDF, asks the LLM to classify and
-  summarize it (`Provider::Openai::PdfProcessor`), adds it to the vector store,
+  summarize it (`Ai::Generations::ReadPdf`), adds it to the vector store,
   and, for `bank_statement` and `credit_card_statement` only, extracts
-  transactions (`BankStatementExtractor`) into import rows for review.
+  transactions (`Ai::Generations::ExtractBankStatement`) into import rows for
+  review.
 - Document types today: `bank_statement`, `credit_card_statement`,
   `investment_statement`, `financial_document`, `contract`, `other`
   (`Import::DOCUMENT_TYPES`).
 - `AccountStatement` with account matching, metadata detection and coverage;
   duplicate-upload detection; reconciliation of already-recorded entries.
-- Text extraction (`Pdf::TextExtractor`, `pdf-reader`), and vision processing
-  by converting pages to images when the model supports it.
+- Text extraction (`DocumentFile::TextLayer`, `pdf-reader`), and vision
+  processing by converting pages to images when the model supports it.
 - Existing importers for trades (`TradeImport`), accounts and valuations that
   the new extractors can feed.
 

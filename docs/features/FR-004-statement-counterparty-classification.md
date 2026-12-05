@@ -87,11 +87,11 @@ reads the raw description and returns structured hints:
 - known payee patterns for credit card bills, loan EMIs and broker funding
   ("CC PAYMENT", "BILLDESK*CARD", "ZERODHA", "EMI").
 
-The model path in `Provider::Openai::BankStatementExtractor` gains an optional
-`counterparty` object per transaction (`{ name, account_fragment, handle,
-is_self }`) so model-read statements carry the same hints; the parser runs on
-every line anyway so rule-read statements (`Pdf::StatementParser`) get them
-without a model. Hints are stored on the import row.
+The model path (`Ai::Generations::ExtractBankStatement`, through
+`Ai::PdfReading`) gains an optional `counterparty` object per transaction
+(`{ name, account_fragment, handle, is_self }`) so model-read statements carry
+the same hints; the parser runs on every line anyway so rule-read statements
+(`DocumentFile::StatementParser`) get them without a model. Hints are stored on the import row.
 
 ### 3. Score each line against the family's accounts
 
@@ -248,7 +248,7 @@ This fixes the import-order problem without silently rewriting history.
 - New: `Transaction::CounterpartyParser`, `Import::CounterpartyClassifier`,
   `Family::CounterpartyReclassifier` (+ job).
 - Changed: `PdfImport` row generation and `#import!`, `TransactionImport#import!`,
-  `Import::Row`, `Provider::Openai::BankStatementExtractor` prompt/schema,
+  `Import::Row`, `Ai::Generations::ExtractBankStatement` prompt/schema,
   `AccountStatement` (write identifiers from statement metadata),
   `Transfer::Matcher` (provisional legs), the import review views, account
   settings view, rules (learned-rule creation).
@@ -354,6 +354,14 @@ adds by hand that we missed (recall proxy).
   outgoing lines only, since an incoming line's handle is the holder's own.
   The statement's own numbers, and values another account already owns, are
   never learned. Reverting the import forgets what its review taught.
+- 2026-12-05: PDF extraction runs on the shared `Ai::*` plumbing. For Auto,
+  `DocumentFile::StatementParser` and `DocumentFile::TransactionHistoryParser`
+  read the statement first; otherwise `Ai::PdfReading` reads it, and then the
+  `PdfImport::Enricher` fills gaps through the `FillStatementGaps` and
+  `CleanTransactionNames` generations. The PDF readers and parsers moved from
+  `Pdf::*` to `DocumentFile::*`, and local OCR runs through
+  `DocumentFile.new(..., ocr: true)`. Rows keep `original_name` and their
+  counterparty text either way, so classification is unchanged.
 
 ## Open questions
 

@@ -77,7 +77,7 @@ class Import::CounterpartyReviewTest < ActionDispatch::IntegrationTest
   test "publishing by a member without preview access drops the classification" do
     @row.update!(counterparty_choice: "account:#{@savings.id}")
     @user.update!(preferences: @user.preferences.merge("preview_features_enabled" => false))
-    PdfImport.any_instance.expects(:publish_later).once
+    PdfImport.any_instance.expects(:publish_later).once.yields
 
     post publish_import_url(@import)
 
@@ -86,11 +86,22 @@ class Import::CounterpartyReviewTest < ActionDispatch::IntegrationTest
 
   test "publishing keeps the classification for a member with preview access" do
     @row.update!(counterparty_choice: "account:#{@savings.id}")
-    PdfImport.any_instance.expects(:publish_later).once
+    PdfImport.any_instance.expects(:publish_later).once.yields
 
     post publish_import_url(@import)
 
     assert_equal "internal_tracked", @row.reload.counterparty_class
+  end
+
+  test "a statement import whose job cannot be queued is released for another try" do
+    PdfImport.any_instance.stubs(:publishable?).returns(true)
+    ImportJob.stubs(:perform_later).raises(StandardError, "queue down")
+
+    post publish_import_url(@import)
+
+    assert_redirected_to import_path(@import)
+    assert_equal I18n.t("imports.publish.enqueue_failed"), flash[:alert]
+    assert @import.reload.pending?
   end
 
   test "rows cannot be changed once the import is publishing" do
