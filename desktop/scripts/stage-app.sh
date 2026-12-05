@@ -16,6 +16,14 @@ GEM_PLATFORM="$3"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 
 export PATH="$RUBY_BIN:$PATH"
+# Booting Rails (assets:precompile) loads ruby-vips, which dlopens libvips by
+# name. Point it at the runtime's own copy, as the launcher does: macOS reads
+# DYLD_FALLBACK_LIBRARY_PATH, Windows searches PATH for the DLL.
+LIBVIPS_DIR="$(cd "$RUBY_BIN/../.." && pwd)/libvips"
+if [ -d "$LIBVIPS_DIR" ]; then
+  export PATH="$PATH:$LIBVIPS_DIR"
+  export DYLD_FALLBACK_LIBRARY_PATH="$LIBVIPS_DIR:/usr/local/lib:/usr/lib"
+fi
 # Never pick up the developer's own Ruby/Bundler setup.
 unset RUBYOPT RUBYLIB GEM_HOME GEM_PATH BUNDLE_PATH BUNDLE_GEMFILE BUNDLE_APP_CONFIG
 
@@ -57,7 +65,9 @@ bundle config set --local deployment true
 bundle install --jobs 4
 
 echo "==> Precompiling assets"
-RAILS_ENV=production SECRET_KEY_BASE_DUMMY=1 bundle exec rails assets:precompile
+# Run by the bundled ruby itself: a binstub's "#!/usr/bin/env ruby" goes
+# through a system binary, and macOS then drops DYLD_FALLBACK_LIBRARY_PATH.
+RAILS_ENV=production SECRET_KEY_BASE_DUMMY=1 ruby bin/rails assets:precompile
 
 echo "==> Pruning"
 rm -rf tmp/* log/* storage/* node_modules .git

@@ -67,16 +67,24 @@ if ENV["SURE_DESKTOP"] == "1"
 
   desktop_sidekiq = nil
   start_sidekiq = lambda do
-    # Mirrors config/sidekiq.yml, which embedded mode does not read.
+    # Mirrors config/sidekiq.yml, which embedded mode does not read. The
+    # configure_server blocks in config/initializers/sidekiq.rb still apply.
+    ai_threads = [ Integer(ENV.fetch("RAILS_AI_MAX_THREADS") { 1 }), 0 ].max
     desktop_sidekiq = Sidekiq.configure_embed do |config|
       config.queues = %w[scheduled,10 high_priority,4 medium_priority,2 low_priority,1 default,1]
       config.concurrency = Integer(ENV.fetch("SIDEKIQ_CONCURRENCY") { 2 })
       # Jobs still running when Sure quits are pushed back to the queue after
       # this many seconds; it must end before the launcher's 15s hard stop.
       config[:timeout] = 8
-      config.capsule("ai") do |cap|
-        cap.concurrency = 1
-        cap.queues = %w[ai_high_priority ai_low_priority]
+      if ai_threads.positive?
+        config.capsule("ai_chat") do |cap|
+          cap.concurrency = ai_threads
+          cap.queues = %w[ai_interactive]
+        end
+        config.capsule("ai") do |cap|
+          cap.concurrency = ai_threads
+          cap.queues = %w[ai_high_priority,1 ai_prompt,1 ai_background,1 ai_low_priority,1]
+        end
       end
     end
     desktop_sidekiq.run

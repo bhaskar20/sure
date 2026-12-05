@@ -17,7 +17,7 @@ class MiniApp::AiTest < ActiveSupport::TestCase
     provider.expects(:chat_response)
             .with("Explain my plan", model: "sure-local", instructions: "Be brief.", family: @app.family)
             .returns(success("Save $500 a month."))
-    Provider::Registry.stubs(:preferred_llm_provider).returns(provider)
+    Assistant.stubs(:builtin_provider).returns(provider)
 
     result = ai_complete("prompt" => "Explain my plan", "instructions" => "Be brief.")[:result]
 
@@ -26,7 +26,7 @@ class MiniApp::AiTest < ActiveSupport::TestCase
 
   test "is refused without ai:use and logged as denied" do
     @app.update_grants!(permissions: @app.granted_permissions - [ "ai:use" ])
-    Provider::Registry.expects(:preferred_llm_provider).never
+    Assistant.expects(:builtin_provider).never
 
     error = ai_complete("prompt" => "hi")[:error]
 
@@ -36,7 +36,7 @@ class MiniApp::AiTest < ActiveSupport::TestCase
   end
 
   test "logs size, model and locality but never the prompt or reply" do
-    Provider::Registry.stubs(:preferred_llm_provider).returns(local_provider.tap { |p| p.stubs(:chat_response).returns(success("secret reply")) })
+    Assistant.stubs(:builtin_provider).returns(local_provider.tap { |p| p.stubs(:chat_response).returns(success("secret reply")) })
 
     ai_complete("prompt" => "my salary is 123456")
     activity = @app.activities.order(:created_at).last
@@ -48,7 +48,7 @@ class MiniApp::AiTest < ActiveSupport::TestCase
   end
 
   test "says AI is unavailable when Sure has no model set up" do
-    Provider::Registry.stubs(:preferred_llm_provider).returns(nil)
+    Assistant.stubs(:builtin_provider).returns(nil)
 
     assert_equal(-32007, ai_complete("prompt" => "hi")[:error][:code])
   end
@@ -56,7 +56,7 @@ class MiniApp::AiTest < ActiveSupport::TestCase
   test "hides provider failures behind a generic error" do
     provider = local_provider
     provider.stubs(:chat_response).returns(Provider::Response.new(success?: false, data: nil, error: Provider::Error.new("upstream 500 with key sk-123")))
-    Provider::Registry.stubs(:preferred_llm_provider).returns(provider)
+    Assistant.stubs(:builtin_provider).returns(provider)
 
     error = ai_complete("prompt" => "hi")[:error]
 
@@ -65,7 +65,7 @@ class MiniApp::AiTest < ActiveSupport::TestCase
   end
 
   test "rejects empty, oversized and malformed prompts before calling the model" do
-    Provider::Registry.expects(:preferred_llm_provider).never
+    Assistant.expects(:builtin_provider).never
 
     [ { "prompt" => "  " }, { "prompt" => "x" * 20_001 }, { "prompt" => 42 },
       { "prompt" => "hi", "instructions" => "x" * 4_001 } ].each do |params|
@@ -75,13 +75,13 @@ class MiniApp::AiTest < ActiveSupport::TestCase
 
   test "has its own tighter rate limit" do
     Rails.cache.stubs(:increment).returns(MiniApp::Bridge::AI_RATE_LIMIT + 1)
-    Provider::Registry.expects(:preferred_llm_provider).never
+    Assistant.expects(:builtin_provider).never
 
     assert_equal(-32029, ai_complete("prompt" => "hi")[:error][:code])
   end
 
   test "ui/initialize advertises AI only to apps holding ai:use" do
-    Provider::Registry.stubs(:preferred_llm_provider).returns(local_provider)
+    Assistant.stubs(:builtin_provider).returns(local_provider)
 
     assert_equal({ available: true, local: true, model: "sure-local" }, initialize_result[:capabilities][:ai])
 

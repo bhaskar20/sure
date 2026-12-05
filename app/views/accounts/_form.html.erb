@@ -27,6 +27,14 @@
           required: true %>
     <% end %>
 
+    <% if account.new_record? && @statement_balances %>
+      <p class="text-xs text-secondary privacy-sensitive" data-testid="statement-balances">
+        <%= t(".statement_balances",
+              opening: format_money(@statement_balances[:opening]), opening_on: format_date(@statement_balances[:opening_on]),
+              closing: format_money(@statement_balances[:closing]), closing_on: format_date(@statement_balances[:closing_on])) %>
+      </p>
+    <% end %>
+
     <%= yield form %>
 
     <% if account.persisted? && account.supports_category_matcher? %>

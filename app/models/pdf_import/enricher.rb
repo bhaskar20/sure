@@ -1,27 +1,29 @@
-# Fills what a statement's extraction left out, with the model in extract_pdf's
-# route: the statement's and account's own details (balances, period, currency,
-# bank, account number, subtype, card terms), then a readable name for each
-# transaction. Rules and the extraction model stay authoritative; the model
-# here only answers for fields that are still empty.
+# Fills what a statement's extraction left out, with extract_pdf's models: the statement's and
+# account's own details (balances, period, currency, bank, account number, subtype, card terms;
+# Ai::Generations::FillStatementGaps), then a readable name for each transaction
+# (Ai::Generations::CleanTransactionNames). Rules and the extraction model stay authoritative;
+# the model here only answers for fields that are still empty.
 #
-# The model reads the document's text, and its answers are checked against it:
+# The model reads the document's text (an OCR transcription for a scan, from
+# PdfImport#pdf_reading), and its answers are checked against it:
 # a figure must be printed in the document, a currency must be a real one, a
 # subtype one Sure knows. A balance that disagrees with the rows is replaced by
 # one worked out from the other balance, as the rows are what gets imported.
 class PdfImport::Enricher
   MAX_TEXT_CHARS = 60_000
-  NAME_BATCH_SIZE = 50
   MAX_NAME_LENGTH = 80
   BALANCE_TOLERANCE = BigDecimal("0.01")
-  CARD_FIELDS = %w[available_credit minimum_payment apr annual_fee].freeze
+  CARD_FIELDS = Ai::Generations::FillStatementGaps::CARD_FIELDS
 
-  def initialize(pdf_import, provider:)
+  # cancelled: the job's Stop check, passed to each generation.
+  def initialize(pdf_import, cancelled: nil)
     @pdf_import = pdf_import
-    @provider = provider
+    @cancelled = cancelled
   end
 
   # Returns the data with the gaps it could fill, and the names of the fields
-  # it filled under "ai_filled". A failed request leaves the data as it was.
+  # it filled under "ai_filled". A failed request leaves the data as it was;
+  # a Stop raises Ai::Error::Cancelled.
   def enrich(data)
     data = data.deep_dup
     filled = []
@@ -35,14 +37,14 @@ class PdfImport::Enricher
   end
 
   private
-    attr_reader :pdf_import, :provider, :text
+    attr_reader :pdf_import, :cancelled, :text
 
     def liability?
       pdf_import.credit_card_statement?
     end
 
     def document_text
-      text = Pdf::TextExtractor.pages(pdf_import.pdf_file_content).join("\n\f\n")
+      text = pdf_import.pdf_reading.text_pages.join("\n\f\n")
       return text if text.length <= MAX_TEXT_CHARS
 
       # Balances and card terms sit in a statement's first and last pages.
@@ -60,12 +62,10 @@ class PdfImport::Enricher
       missing = missing_fields(data)
       return [] if missing.empty?
 
-      answer = ask(
-        operation: "fill_statement_gaps",
-        instructions: gap_instructions,
-        input: gap_input(data, missing),
-        schema: gap_schema(missing)
+      generation = Ai::Generations::FillStatementGaps.new(
+        fields: missing, text:, known: known_details(data), liability: liability?, family: pdf_import.family
       )
+      answer = ask("fill_statement_gaps", generation)
       return [] unless answer
 
       apply_gaps(data, answer.slice(*missing))
@@ -88,41 +88,14 @@ class PdfImport::Enricher
       fields
     end
 
-    def gap_instructions
-      <<~TEXT.strip
-        You read the text of a #{liability? ? "credit card" : "bank account"} statement or transaction history export and report details printed in it.
-        Report only what the document states. Use null for anything it does not print; never estimate or compute a figure.
-        - Amounts are plain numbers without currency symbols or thousands separators.#{" Balances are the amount owed on the card, positive when the cardholder owes money." if liability?}
-        - closing_balance is the balance at the end of the statement, or the current, ledger or available balance a history export prints. opening_balance is the balance brought forward at its start.
-        - Dates are YYYY-MM-DD. currency is the ISO 4217 code of the account (S$ is SGD).
-        - account_name is the product as printed ("Multiplier Account", "Platinum Visa"), without the bank's name or the account number.
-        - account_last4 is the last four digits of the account or card number.
-        - account_subtype is checking for a current or everyday account, savings for a savings account (including bonus-interest accounts), money_market, cd for a fixed or time deposit, hsa, or cash.
-      TEXT
-    end
-
-    def gap_input(data, missing)
-      known = {
+    def known_details(data)
+      {
         "document_type" => pdf_import.document_type,
         "period" => data["period"],
         "opening_balance" => data["opening_balance"],
         "closing_balance" => data["closing_balance"],
         "transaction_count" => Array(data["transactions"]).size
       }.compact
-      "Fields to report: #{missing.join(", ")}\nAlready known: #{known.to_json}\n\nDOCUMENT TEXT:\n#{text}"
-    end
-
-    def gap_schema(missing)
-      number = { type: [ "number", "null" ] }
-      string = { type: [ "string", "null" ] }
-      types = {
-        "currency" => string, "institution_name" => string, "account_name" => string, "account_last4" => string,
-        "account_subtype" => { type: [ "string", "null" ], enum: Depository::SUBTYPES.keys + [ nil ] },
-        "period_start" => string, "period_end" => string, "payment_due_date" => string,
-        "opening_balance" => number, "closing_balance" => number
-      }
-      CARD_FIELDS.each { |field| types[field] = number }
-      { type: "object", properties: types.slice(*missing), required: missing }
     end
 
     def apply_gaps(data, answer)
@@ -238,79 +211,55 @@ class PdfImport::Enricher
     # -- Transaction names ----------------------------------------------------
 
     # Turns bank text ("TRF TOP-UP TO PAYLAH! : 93415445 TF58...") into a name
-    # a person would write. The original stays in the notes, so references and
-    # account numbers are not lost.
+    # a person would write. The original stays in the notes, ahead of any
+    # reference already there, so account numbers are not lost, and in
+    # "original_name", which classifying the line reads.
     def clean_transaction_names(data)
       rows = Array(data["transactions"])
       return false if rows.empty?
 
+      rows.each { |row| row["original_name"] = row["original_name"].presence || row["name"].to_s.strip }
+      generation = Ai::Generations::CleanTransactionNames.new(
+        rows: rows.each_with_index.map { |row, i| { id: i, name: row["name"].to_s } }, family: pdf_import.family
+      )
+      # Rows the model skipped keep their names; the rest are still used.
+      answer = ask("clean_transaction_names", generation)
+      return false unless answer
+
       changed = false
-      rows.each_slice(NAME_BATCH_SIZE).with_index do |batch, batch_index|
-        offset = batch_index * NAME_BATCH_SIZE
-        answer = ask(
-          operation: "clean_transaction_names",
-          instructions: name_instructions,
-          input: batch.each_with_index.map { |row, i| "#{offset + i}\t#{row["name"]}" }.join("\n"),
-          schema: name_schema
-        )
-        next unless answer
+      Array(answer["names"]).each do |item|
+        next unless item.is_a?(Hash)
+        index = Integer(item["id"], exception: false)
+        next unless index && index >= 0 && index < rows.size
 
-        Array(answer["names"]).each do |item|
-          next unless item.is_a?(Hash)
-          index = Integer(item["i"], exception: false)
-          next unless index && index >= offset && index < offset + batch.size
+        name = bounded_string(item["name"], MAX_NAME_LENGTH)
+        row = rows[index]
+        next if name.nil? || name == row["name"].to_s.strip
 
-          name = bounded_string(item["name"], MAX_NAME_LENGTH)
-          row = rows[index]
-          next if name.nil? || name == row["name"].to_s.strip
-
-          row["notes"] = row["name"] if row["notes"].blank?
-          row["name"] = name
-          changed = true
-        end
+        original = row["original_name"]
+        notes = row["notes"].to_s.strip
+        row["notes"] = notes.start_with?(original) ? notes : [ original, notes ].compact_blank.join(" ")
+        row["name"] = name
+        changed = true
       end
       changed
     end
 
-    def name_instructions
-      <<~TEXT.strip
-        Each input line is an index, a tab, and a transaction description copied from a bank statement.
-        Rewrite each description as the short name a person would give the transaction: the merchant, payee or purpose ("PayLah! top-up", "Transfer to John Tan", "Salary from Acme", "Interest earned", "NTUC FairPrice").
-        Drop reference numbers, card numbers, terminal codes and dates. Keep a person's or company's name when it is the payee. Do not invent details that are not in the description.
-        Return every index once.
-      TEXT
-    end
-
-    def name_schema
-      {
-        type: "object",
-        properties: {
-          names: {
-            type: "array",
-            items: {
-              type: "object",
-              properties: { i: { type: "integer" }, name: { type: "string" } },
-              required: %w[i name]
-            }
-          }
-        },
-        required: %w[names]
-      }
-    end
-
     # -- Checks ---------------------------------------------------------------
 
-    def ask(operation:, instructions:, input:, schema:)
-      response = provider.structured_json(
-        instructions: instructions, input: input, schema: schema,
-        operation: operation, family: pdf_import.family
-      )
-      return response.data if response.success? && response.data.is_a?(Hash)
+    # The generation's answer with string keys, or nil when it failed (logged). A Stop raises, and
+    # so does Ai::Error::Busy, which runs the job again later.
+    def ask(step, generation)
+      result = generation.call(cancelled:)
+      raise result.error if result.cancelled?
+      return result.value.deep_stringify_keys if result.success? && result.value.is_a?(Hash)
 
-      log_failure(operation, response.error)
+      log_failure(step, result.error || Ai::Error::Unavailable.new(result.availability&.reason))
       nil
+    rescue Ai::Error::Cancelled, Ai::Error::Busy
+      raise
     rescue StandardError => e
-      log_failure(operation, e)
+      log_failure(step, e)
       nil
     end
 
@@ -345,16 +294,18 @@ class PdfImport::Enricher
       string.presence && string.length <= max ? string : nil
     end
 
-    # Enrichment is best effort: the import goes on with what extraction read.
+    # Enrichment is best effort: the import goes on with what extraction read. The error's message
+    # can quote the statement, so only its class (and an unavailable route's reason) is recorded.
     def log_failure(step, error)
+      reason = error.reason.to_s if error.is_a?(Ai::Error::Unavailable)
       DebugLogEntry.capture(
         category: "import",
         level: "info",
-        message: "PdfImport enrichment could not #{step}: #{error&.message.to_s.truncate(200)}",
+        message: "PdfImport enrichment could not #{step}: #{error&.class&.name}#{" (#{reason})" if reason.present?}",
         source: "pdf_import",
         family: pdf_import.family,
         account: pdf_import.account,
-        metadata: { import_id: pdf_import.id, step: step, error_class: error&.class&.name }
+        metadata: { import_id: pdf_import.id, step: step, error_class: error&.class&.name, reason: reason }.compact
       )
     end
 end

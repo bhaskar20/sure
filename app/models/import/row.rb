@@ -7,6 +7,7 @@ class Import::Row < ApplicationRecord
   validate :date_valid
   validate :required_columns
   validate :currency_is_valid
+  validate :trade_activity_valid, if: -> { import.is_a?(TradeImport) }
 
   scope :ordered, -> { order(:source_row_number, :id) }
 
@@ -19,7 +20,24 @@ class Import::Row < ApplicationRecord
   end
 
   def date_iso
+    raise Import::InvalidRowDataError, Import.blank_date_error_message if date.blank?
+
     Date.strptime(date, import.date_format).iso8601
+  end
+
+  # The statement's own words for the line, which classifying it as internal
+  # or external reads: the printed description rather than a readable name
+  # written for it, plus whatever reference the notes add to it.
+  def counterparty_text
+    original = original_name.to_s.strip
+    if original.empty?
+      # Rows renamed before the original was kept separately: the enricher
+      # put the printed text in the notes, so it is read first.
+      return [ notes, name ].compact_blank.join(" ") if renamed_without_original?
+      return [ name, notes ].compact_blank.join(" ")
+    end
+
+    [ original, notes.to_s.strip.delete_prefix(original).squish ].compact_blank.join(" ")
   end
 
   def signed_amount
@@ -36,7 +54,60 @@ class Import::Row < ApplicationRecord
     import.sync_mappings
   end
 
+  COUNTERPARTY_CHOICES = %w[internal_untracked external unknown].freeze
+
+  # The reviewer's pick from the Counterparty column: "account:<id>" for one of
+  # the family's accounts, "untracked:<id>" for one of its accounts outside
+  # Sure, or a class without an account. The caller checks that the account
+  # is one the reviewer may name.
+  def counterparty_choice
+    return if counterparty_class.blank?
+    return "account:#{counterparty_account_id}" if counterparty_class == "internal_tracked" && counterparty_account_id.present?
+    return "untracked:#{counterparty_untracked_account_id}" if counterparty_class == "internal_untracked" && counterparty_untracked_account_id.present?
+
+    # Linked to an account deleted since; publishing treats it as a plain line.
+    counterparty_class == "internal_tracked" ? "unknown" : counterparty_class
+  end
+
+  def counterparty_choice=(choice)
+    choice = choice.to_s
+    if choice.start_with?("account:")
+      account_id = choice.delete_prefix("account:")
+      return if account_id.blank?
+
+      self.counterparty_entry_id = nil unless account_id == counterparty_account_id
+      self.counterparty_class = "internal_tracked"
+      self.counterparty_account_id = account_id
+      self.counterparty_untracked_account_id = nil
+    elsif choice.start_with?("untracked:")
+      untracked_id = choice.delete_prefix("untracked:")
+      return if untracked_id.blank?
+
+      self.counterparty_class = "internal_untracked"
+      self.counterparty_untracked_account_id = untracked_id
+      self.counterparty_account_id = nil
+      self.counterparty_entry_id = nil
+    elsif choice.in?(COUNTERPARTY_CHOICES)
+      self.counterparty_class = choice
+      self.counterparty_account_id = nil
+      self.counterparty_entry_id = nil
+      self.counterparty_untracked_account_id = nil
+    else
+      return
+    end
+    self.counterparty_user_set = true
+  end
+
+  def counterparty_internal?
+    counterparty_class.in?(%w[internal_tracked internal_untracked])
+  end
+
   private
+    def renamed_without_original?
+      notes.present? && import.is_a?(PdfImport) && import.extracted_data.is_a?(Hash) &&
+        Array(import.extracted_data["ai_filled"]).include?("transaction_names")
+    end
+
     # Supports historical comma-delimited exports and pipe-delimited templates.
     # Backslash escapes comma, pipe, and backslash so tag names can contain either delimiter.
     def split_tags(value)
@@ -126,10 +197,30 @@ class Import::Row < ApplicationRecord
       end
     end
 
+    def trade_activity_valid
+      return if entity_type.blank?
+
+      unless TradeImport::ACCEPTED_LABELS.include?(entity_type.strip.downcase)
+        errors.add(:entity_type, :unsupported_trade_activity)
+        return
+      end
+
+      if TradeImport.amount_label_for(entity_type) && amount.blank?
+        errors.add(:amount, :required_for_trade_activity)
+      end
+    end
+
     def required_columns
       import.required_column_keys.each do |required_key|
+        next if required_key.in?(%i[qty price]) && income_trade_row?
+
         errors.add(required_key, "is required") if self[required_key].blank?
       end
+    end
+
+    # Income and fee rows import with no quantity or price, so neither is required.
+    def income_trade_row?
+      import.is_a?(TradeImport) && TradeImport.amount_label_for(entity_type).present?
     end
 
     def date_valid

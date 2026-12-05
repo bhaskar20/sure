@@ -147,27 +147,20 @@ class AccountStatement::MetadataDetector
       text = pdf_text
       last4 = AccountStatement::TextMetadataParser.account_last4(text)
       statement.account_last4_hint ||= last4
-      summary = AccountStatement::TextMetadataParser.parse(text, currency: statement.currency)
+      summary = AccountStatement::TextMetadataParser.parse(text)
       return last4.present? unless summary
 
       statement.period_start_on ||= summary.period_start_on
       statement.period_end_on ||= summary.period_end_on
       statement.account_last4_hint ||= summary.iban_last4
 
-      # Only keep balances when they are in the statement's currency; a
-      # mismatch would make reconciliation compare different currencies.
-      balances_kept = summary.currency.present? && (statement.currency.blank? || statement.currency == summary.currency)
-      if balances_kept
-        statement.currency ||= summary.currency
-        statement.opening_balance ||= summary.opening_balance
-        statement.closing_balance ||= summary.closing_balance
-      end
-
+      # The balances themselves are worked out from these readings by
+      # AccountStatement when it is saved, and again whenever its account or
+      # currency changes, because their sign, source and currency depend on
+      # both.
       output["pdf_detection"] = "text"
-      output["pdf"] = {
-        "balances_source" => (summary.balances_source if balances_kept),
-        "balances_detected" => statement.opening_balance.present? && statement.closing_balance.present?
-      }
+      output["pdf"] = { "balances_source" => nil, "balances_detected" => false }
+      output["pdf"]["balance_readings"] = summary.balance_readings if summary.balance_readings.present?
       true
     end
 
@@ -175,9 +168,10 @@ class AccountStatement::MetadataDetector
     # top of a statement. Any reader failure leaves filename detection as the
     # fallback instead of failing the upload.
     def pdf_text
-      # Runs while the upload request waits, so no OCR: an image-only PDF
-      # keeps its filename metadata, and the import reads it with OCR later.
-      Pdf::TextExtractor.pages(content, max_pages: MAX_PDF_METADATA_PAGES, ocr: false).join("\n")
+      # Runs while the upload request waits, so the text layer only, no OCR:
+      # an image-only PDF keeps its filename metadata, and the import reads it
+      # with OCR later.
+      DocumentFile::TextLayer.pages(content, max_pages: MAX_PDF_METADATA_PAGES).join("\n")
     rescue StandardError => e
       Rails.logger.info("AccountStatement::MetadataDetector - PDF text unavailable: #{e.class}")
       ""
