@@ -93,7 +93,11 @@ class AiAgreementTest < ActionDispatch::IntegrationTest
       enhance_shown = response.body.include?(enhance_family_merchants_path)
 
       get new_import_path
-      document_upload_shown = css_select("form[data-turbo-frame=_top][data-controller~=auto-submit-form] input[type=file][data-auto-submit-form-target=auto]").size > 1
+      # The upload row also takes statement PDFs when only extract_pdf is available; documents
+      # (any other type it accepts) need embed.
+      upload_form = css_select("form").find { |form| form.at_css("input[name='import[type]'][value=DocumentImport]") }
+      accepted = upload_form&.at_css("input[type=file]")&.[]("accept").to_s.split(",")
+      document_upload_shown = (accepted - [ ".pdf" ]).any?
 
       offered = Rule::Registry::TransactionResource.new(Rule.new(family: @family, resource_type: "transaction")).action_executors.map(&:key)
       tools = Assistant.function_classes(@user)
