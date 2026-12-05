@@ -86,6 +86,7 @@ en:
     form:
       balance: "Balance on date:"
       opening_balance_date_label: Opening balance date
+      statement_balances: "From your statement: %{opening} on %{opening_on}, before its first transaction, and %{closing} on %{closing_on}, its closing balance. The account starts at the first, and the statement's transactions bring it to the second."
       name_label: Account name
       name_placeholder: Example account name
       additional_details: Additional details

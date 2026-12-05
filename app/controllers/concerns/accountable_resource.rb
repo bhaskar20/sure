@@ -22,6 +22,7 @@ module AccountableResource
       { currency: Current.family.currency, accountable: accountable_type.new }.merge(prefill.except(:opening_balance_date))
     )
     @opening_balance_date = prefill[:opening_balance_date]
+    @statement_balances = statement_import&.statement_balance_summary if prefill[:balance]
   end
 
   def show
@@ -209,12 +210,16 @@ module AccountableResource
     # URL, so balances stay out of links and logs. The user still sees and
     # submits the form.
     def statement_prefill
-      return {} if params[:pdf_import_id].blank?
+      statement_import&.new_account_attributes&.compact_blank || {}
+    end
 
-      import = Current.family.imports.where(type: "PdfImport").find_by(id: params[:pdf_import_id])
-      return {} unless import && import.statement_account_type == accountable_type.name
+    def statement_import
+      return if params[:pdf_import_id].blank?
 
-      import.new_account_attributes.compact_blank
+      @statement_import ||= begin
+        import = Current.family.imports.where(type: "PdfImport").find_by(id: params[:pdf_import_id])
+        import if import && import.statement_account_type == accountable_type.name
+      end
     end
 
     # The account the 422 form renders when the exception carried none.

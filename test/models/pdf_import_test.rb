@@ -584,6 +584,32 @@ class PdfImportTest < ActiveSupport::TestCase
     assert_equal Date.new(2026, 10, 15), attributes[:opening_balance_date]
   end
 
+  test "the balance summary gives both balances with the days they hold on" do
+    import = statement_import(document_type: "bank_statement", last4: nil)
+    import.update!(extracted_data: { "period" => { "start_date" => "2026-05-01", "end_date" => "2026-11-15" },
+      "opening_balance" => 1500.25, "closing_balance" => "1,234.50", "transactions" => [] })
+    output = import.account_statement.sanitized_parser_output.merge("extracted_currency" => "SGD")
+    import.account_statement.update_columns(sanitized_parser_output: output)
+
+    summary = import.statement_balance_summary
+
+    assert_equal Money.new(1500.25, "SGD"), summary[:opening]
+    assert_equal Date.new(2026, 4, 30), summary[:opening_on]
+    assert_equal Money.new(1234.5, "SGD"), summary[:closing]
+    assert_equal Date.new(2026, 11, 15), summary[:closing_on]
+  end
+
+  test "the balance summary needs both balances and the whole period" do
+    import = statement_import(document_type: "bank_statement", last4: nil)
+    import.account_statement.update_columns(opening_balance: nil, closing_balance: nil, period_start_on: nil, period_end_on: nil)
+
+    import.update!(extracted_data: { "period" => { "start_date" => "2026-05-01", "end_date" => "2026-11-15" }, "opening_balance" => 10.0, "transactions" => [] })
+    assert_nil import.statement_balance_summary
+
+    import.update!(extracted_data: { "period" => { "start_date" => "2026-05-01" }, "opening_balance" => 10.0, "closing_balance" => 5.0, "transactions" => [] })
+    assert_nil import.statement_balance_summary
+  end
+
   test "new account takes the currency printed on the statement, even as a symbol" do
     import = statement_import(document_type: "credit_card_statement", last4: nil)
     output = import.account_statement.sanitized_parser_output.merge("extracted_currency" => "S$")

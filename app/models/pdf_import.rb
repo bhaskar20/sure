@@ -656,11 +656,26 @@ class PdfImport < Import
   # The opening balance as a number. A model can return it as printed
   # ("1,050.00 DR"); anything but a plain number is left for the user.
   def statement_opening_balance
-    value = extracted_data&.dig("opening_balance").presence || account_statement&.opening_balance
-    case value
-    when Numeric then value.to_d
-    when String then value.strip.match?(/\A-?[\d,]*\.?\d+\z/) ? value.delete(",").to_d : nil
-    end
+    statement_balance("opening_balance")
+  end
+
+  def statement_closing_balance
+    statement_balance("closing_balance")
+  end
+
+  # Both of the statement's balances with the days they hold on, shown beside
+  # the opening balance a new account takes: a statement often prints only its
+  # closing balance, and the opening one is worked out from the rows. Nil
+  # unless both balances and the period are known.
+  def statement_balance_summary
+    opening = statement_opening_balance
+    closing = statement_closing_balance
+    start_on = parse_statement_date(extracted_data&.dig("period", "start_date")) || account_statement&.period_start_on
+    end_on = parse_statement_date(extracted_data&.dig("period", "end_date")) || account_statement&.period_end_on
+    return unless opening && closing && start_on && end_on
+
+    currency = statement_currency_code
+    { opening: Money.new(opening, currency), opening_on: start_on - 1.day, closing: Money.new(closing, currency), closing_on: end_on }
   end
 
   def statement_institution
@@ -1573,6 +1588,14 @@ class PdfImport < Import
             errors: account_statement.errors.messages
           }
         )
+      end
+    end
+
+    def statement_balance(key)
+      value = extracted_data&.dig(key).presence || account_statement&.public_send(key)
+      case value
+      when Numeric then value.to_d
+      when String then value.strip.match?(/\A-?[\d,]*\.?\d+\z/) ? value.delete(",").to_d : nil
       end
     end
 

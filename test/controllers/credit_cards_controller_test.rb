@@ -18,6 +18,21 @@ class CreditCardsControllerTest < ActionDispatch::IntegrationTest
     assert_select "input[name='account[name]'][value=?]", "Credit card"
     assert_select "input[name='account[opening_balance_date]'][value=?]", "2026-10-15"
     assert_select "input[name='account[balance]'][value=?]", "387.24"
+    assert_select "[data-testid='statement-balances']", count: 0, message: "the closing balance is unknown"
+  end
+
+  test "shows both of the statement's balances beside the opening balance it fills in" do
+    import = PdfImport.create!(family: @user.family, document_type: "credit_card_statement", status: :pending,
+      extracted_data: { "period" => { "start_date" => "2026-10-16", "end_date" => "2026-11-15" },
+        "opening_balance" => 387.24, "closing_balance" => 512.80, "transactions" => [] })
+
+    get new_credit_card_path(pdf_import_id: import.id)
+
+    assert_response :success
+    assert_select "[data-testid='statement-balances']" do |line|
+      assert_includes line.text, "387.24"
+      assert_includes line.text, "512.80"
+    end
   end
 
   test "ignores a PDF import from another family or of another account type" do
