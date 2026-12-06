@@ -29,7 +29,7 @@ class Family::BayesCategorizerTest < ActiveSupport::TestCase
     # Fresh family: fixture families carry categorized transactions (e.g.
     # dylan_family's "Starbucks"/"Amazon" → Food & Drink) that would pollute
     # the training set and break the hand-worked 2-category math below.
-    @family = Family.create!(name: "Bayes Family")
+    @family = Family.create!(name: "Bayes Family", seed_default_categories: false)
     @account = @family.accounts.create!(name: "Bayes test", balance: 100, currency: "USD", accountable: Depository.new)
     @coffee = @family.categories.create!(name: "Coffee")
     @groceries = @family.categories.create!(name: "Groceries")

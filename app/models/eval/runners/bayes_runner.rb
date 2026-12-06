@@ -116,7 +116,7 @@ class Eval::Runners::BayesRunner < Eval::Runners::CategorizationRunner
     end
 
     def build_fixture_family(train_samples)
-      @fixture_family = Family.create!(name: "#{FAMILY_NAME_PREFIX} #{eval_run.id}")
+      @fixture_family = Family.create!(name: "#{FAMILY_NAME_PREFIX} #{eval_run.id}", seed_default_categories: false)
       @fixture_account = @fixture_family.accounts.create!(
         name: "Eval account",
         balance: 0,

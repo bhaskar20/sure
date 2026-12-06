@@ -2,7 +2,7 @@ require "test_helper"
 
 class Demo::GeneratorTest < ActiveSupport::TestCase
   setup do
-    @family = Family.create!(name: "Demo Family")
+    @family = Family.create!(name: "Demo Family", seed_default_categories: false)
     @admin_user = create_user!(@family, "demo-admin@example.com")
   end
 
