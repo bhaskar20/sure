@@ -66,6 +66,14 @@ module ImportsHelper
     counterparty_column?(import) ? import.column_keys + [ :counterparty ] : import.column_keys
   end
 
+  # A stage's duration on the PDF processing page: "8s", "1m 05s".
+  def pdf_progress_duration(seconds)
+    seconds = seconds.to_i
+    return t("imports.pdf_import.progress.seconds", count: seconds) if seconds < 60
+
+    t("imports.pdf_import.progress.minutes_seconds", minutes: seconds / 60, seconds: format("%02d", seconds % 60))
+  end
+
   def counterparty_column?(import)
     import.is_a?(PdfImport) && import.account.present? && preview_features_enabled?
   end

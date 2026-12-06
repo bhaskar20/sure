@@ -1,5 +1,6 @@
 class PdfImport < Import
   include Ai::PdfReading::Remembered
+  include PdfImport::Progress
 
   has_one_attached :pdf_file, dependent: :purge_later
 
@@ -403,7 +404,7 @@ class PdfImport < Import
   def process_with_ai_later
     # Clearing the token is part of taking the claim: a reread job delayed in
     # the queue must not find its old attempt still owning this processing run.
-    return false unless with_lock { pending? && !ai_processed? && rows_count.zero? && pdf_uploaded? && update!(status: :importing, reread_token: nil, claim: "read") }
+    return false unless with_lock { pending? && !ai_processed? && rows_count.zero? && pdf_uploaded? && update!(status: :importing, reread_token: nil, claim: "read", processing_progress: self.class.fresh_progress) }
 
     queued = begin
       ProcessPdfJob.perform_later(self)
@@ -481,7 +482,7 @@ class PdfImport < Import
 
       previous = { status:, read_as: self.read_as }
       attempt = SecureRandom.uuid
-      update!(read_as:, status: :importing, reread_token: attempt, claim: "read")
+      update!(read_as:, status: :importing, reread_token: attempt, claim: "read", processing_progress: self.class.fresh_progress)
       attempt
     end
     return false unless token

@@ -1,0 +1,48 @@
+<%# locals: (import:) %>
+<% now = Time.current %>
+<% remaining = import.remaining_seconds(now:) %>
+
+<div class="flex justify-center">
+  <%= render DS::ProgressRing.new(percent: import.progress_percent(now:), size: 64, label: t("imports.pdf_import.progress.label")) %>
+</div>
+
+<div class="text-center space-y-2">
+  <h1 class="font-medium text-primary text-center text-3xl"><%= t("imports.pdf_import.processing_title") %></h1>
+  <p class="text-sm text-secondary" aria-live="polite">
+    <% if import.taking_longer_than_expected?(now:) %>
+      <%= t("imports.pdf_import.progress.eta_longer") %>
+    <% elsif remaining < 60 %>
+      <%= t("imports.pdf_import.progress.eta_under_minute") %>
+    <% else %>
+      <%= t("imports.pdf_import.progress.eta_minutes", count: (remaining / 60.0).ceil) %>
+    <% end %>
+  </p>
+</div>
+
+<ol class="bg-container border border-primary rounded-xl p-4 space-y-3">
+  <% import.processing_stages.each do |stage| %>
+    <% state = import.stage_state(stage) %>
+    <% seconds = import.stage_seconds(stage, now:) %>
+    <li class="flex items-center gap-3 text-sm" <%= "aria-current=step" if state == :current %>>
+      <% case state %>
+      <% when :done %>
+        <%= icon "circle-check", class: "text-success shrink-0" %>
+      <% when :current %>
+        <%= icon "loader", class: "animate-spin shrink-0" %>
+      <% else %>
+        <%= icon "circle", class: "text-subdued shrink-0" %>
+      <% end %>
+      <span class="grow <%= state == :pending ? "text-subdued" : "text-primary" %>">
+        <%= t("imports.pdf_import.progress.stages.#{stage}") %>
+      </span>
+      <% if seconds && state != :pending %>
+        <span class="text-xs text-secondary tabular-nums"><%= pdf_progress_duration(seconds) %></span>
+      <% end %>
+    </li>
+  <% end %>
+</ol>
+
+<p class="text-xs text-secondary text-center">
+  <%= t("imports.pdf_import.progress.started", time: time_ago_in_words(import.processing_started_at)) %>
+  <%= t("imports.pdf_import.progress.email_notice") %>
+</p>
