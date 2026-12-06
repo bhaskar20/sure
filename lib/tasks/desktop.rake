@@ -78,7 +78,7 @@ namespace :desktop do
 
   def seed_desktop_test_household
     ActiveRecord::Base.transaction do
-      family = Family.create!(name: "Desk Tester", currency: "USD", locale: "en", country: "US",
+      family = Family.create!(name: "Desk Tester", currency: "USD", locale: "en", country: "US", seed_default_categories: false,
                               timezone: "America/New_York", date_format: "%m-%d-%Y")
       [
         [ DEV_TESTER_EMAIL, "Desk", "Tester", "super_admin" ],

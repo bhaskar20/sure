@@ -667,8 +667,25 @@ en:
         one: 1 line needs your decision in the review.
         other: "%{count} lines need your decision in the review."
       processing_title: Processing your PDF
-      processing_description: We're analyzing your document using AI. This may take a moment. You'll receive an email when the analysis is complete.
-      check_status: Check status
+      progress:
+        label: Processing progress
+        eta_minutes:
+          one: About 1 minute left
+          other: About %{count} minutes left
+        eta_under_minute: Less than a minute left
+        eta_longer: This is taking a little longer than usual
+        started: Started %{time} ago.
+        email_notice: You can leave this page; we'll email you when it's done.
+        seconds:
+          one: 1s
+          other: "%{count}s"
+        minutes_seconds: "%{minutes}m %{seconds}s"
+        stages:
+          queued: Waiting to start
+          reading: Reading the document
+          extracting: Extracting transactions
+          matching: Matching against your existing transactions
+          categorizing: Suggesting categories
       stop: Stop
       stopped_title: Processing stopped
       back_to_dashboard: Back to dashboard

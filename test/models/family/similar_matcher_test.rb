@@ -4,7 +4,7 @@ class Family::SimilarMatcherTest < ActiveSupport::TestCase
   include EntriesTestHelper
 
   setup do
-    @family = Family.create!(name: "Similar family")
+    @family = Family.create!(name: "Similar family", seed_default_categories: false)
     @account = @family.accounts.create!(name: "Similar", balance: 0, currency: "USD", accountable: Depository.new)
     @streaming = @family.categories.create!(name: "Streaming")
     @groceries = @family.categories.create!(name: "Groceries")

@@ -421,7 +421,7 @@ flowchart LR
 | Embeddings and OCR on the wire | `transport/base.rb` (`embed`, `ocr`), `transport/compatible.rb` |
 | The input step: ways of reading, Auto's order, fallback on failed checks | `app/models/ai/pdf_reading.rb`, `pdf_reading/unit.rb`, `pdf_reading/pages.rb` |
 | Another feature reading an upload: in a job, and the way that last worked | `pdf_reading/generation.rb`, `pdf_reading/remembered.rb` |
-| What a PDF is, and a statement's rows and checks | `app/models/ai/generations/read_pdf.rb`, `extract_bank_statement.rb` |
+| What a PDF is, and a statement's rows and checks | `app/models/ai/generations/read_pdf.rb`, `extract_bank_statement.rb`; `extract_statement_overview.rb` reads a long statement's first and last pages first, so every row batch gets the whole statement's context |
 | PDF import's extraction: rules first, then the model, then enrichment | `app/models/pdf_import/extraction.rb`, `pdf_import/enricher.rb` |
 | Enrichment: details a statement left out, and readable transaction names | `app/models/ai/generations/fill_statement_gaps.rb`, `clean_transaction_names.rb` |
 | Local OCR of an image-only PDF (no AI) | `app/models/document_file/ocr.rb` |

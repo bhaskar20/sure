@@ -6,7 +6,7 @@ class Family::AutoCategorizeTransactionsTest < ActiveSupport::TestCase
   setup do
     # Fresh family: fixture families carry categorized transactions that
     # would pollute the Bayes training set.
-    @family = Family.create!(name: "Bayes Entry Family")
+    @family = Family.create!(name: "Bayes Entry Family", seed_default_categories: false)
     # An admin who turned AI on: categorizing needs the family's consent (#5709).
     @family.users.create!(email: "bayes-admin@example.com", password: "password123!A", first_name: "Bayes", last_name: "Admin",
                           role: "admin", ai_enabled: true)

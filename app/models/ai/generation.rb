@@ -107,9 +107,18 @@ class Ai::Generation
 
   def items = batch_key ? Array(instance_variable_get(:"@#{batch_key}")) : nil
 
+  # The answers the earlier batches of this call have given, in order: a later batch's
+  # prompt_locals can carry what they found. Empty for the first batch and for a single call.
+  def answered = @answered || []
+
   # What one item costs a request, in tokens, for Ai::Batch: its text by default. A page image
   # costs a fixed estimate (PDF import).
   def item_cost(item) = Assistant::TokenEstimator.estimate(item)
+
+  # The most tokens of items one request should carry, or nil for as many as the window holds. A
+  # feature whose answer grows with its input (every row of a statement written out) sets it, so
+  # a request's time stays bounded however large the model's window is.
+  def batch_token_limit = nil
 
   # Files sent with this request's input (Ai::Attachment): a PDF or page images.
   def attachments = []
@@ -204,6 +213,7 @@ class Ai::Generation
     def call_batched(routes, batches:, cancelled:, answered_before:)
       remaining = items.dup
       values = []
+      @answered = values   # shared with the per-batch copies (with_items), so they see each answer as it lands
       served = nil
       answered_by = {}
       done = 0
@@ -212,7 +222,7 @@ class Ai::Generation
         raise Ai::Error::Cancelled, "cancelled" if cancelled&.call
 
         route = routes.find { !@down_marks.down?(_1) } || routes.first
-        slice = Ai::Batch.first_slice(remaining, model: route.model, fixed_tokens: fixed_tokens(route), cost: method(:item_cost))
+        slice = Ai::Batch.first_slice(remaining, model: route.model, fixed_tokens: fixed_tokens(route), cost: method(:item_cost), limit: batch_token_limit)
         @skipped_in_slice.clear   # a unit skipped by two paths in one slice is still one skipped unit
         answers, unanswered = begin
           on_routes(routes, slice)

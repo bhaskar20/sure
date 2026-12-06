@@ -138,6 +138,85 @@ class Ai::PdfReadingTest < ActiveSupport::TestCase
     assert_match "Cardpayment-HighStPetrolStation", requests.sole.input
   end
 
+  test "an extraction's text units are capped below the model's window, other readings' are not" do
+    reader = reading("page one")
+    reader.stubs(:chunk_chars).returns(100)
+    text = (1..10).map { "line #{_1} of text\n" }.join
+
+    whole, = reader.send(:text_units, [ text ])
+    capped, = reader.send(:text_units, [ text ], max_chunk_chars: 40)
+
+    assert_operator whole.size, :<, capped.size
+    assert capped.all? { _1.text.length <= 40 }
+    assert_equal text, capped.map(&:text).join
+  end
+
+  test "a long statement's first and last two pages are read first, for the context of every batch" do
+    reader = reading("page one")
+    units = (1..8).map { Ai::PdfReading::Unit.text("page #{_1}", page: _1) }
+    seen = nil
+    overview = { bank_name: "YourBank", account_holder: "A. Holder", account_number: "1234", currency: "USD", summary: "Checking, Feb 2019",
+                 opening_balance: 40_000.0, closing_balance: 44_079.83, statement_period: { start_date: "2019-02-01", end_date: "2019-02-28" } }
+    Ai::Generations::ExtractStatementOverview.stubs(:new).with { |units:, **| (seen = units) }.returns(stub(call: stub(value!: overview)))
+
+    context = reader.send(:overview_context, :text, units)
+
+    assert_equal [ 1, 2, 7, 8 ], seen.map(&:first_page)
+    assert_equal "YourBank", context[:institution]
+    assert_equal "1234", context[:account_last4]
+    assert_equal 44_079.83, context[:closing_balance]
+    assert_equal({ start_date: "2019-02-01", end_date: "2019-02-28" }, context[:period])
+  end
+
+  test "no overview for a short statement or the PDF itself, and a failed one is skipped" do
+    reader = reading("page one")
+    Ai::Generations::ExtractStatementOverview.expects(:new).never
+    short = (1..4).map { Ai::PdfReading::Unit.text("page #{_1}", page: _1) }
+
+    assert_empty reader.send(:overview_context, :text, short)
+    assert_empty reader.send(:overview_context, :pdf, [ Ai::PdfReading::Unit.pdf(9) ])
+
+    Ai::Generations::ExtractStatementOverview.unstub(:new)
+    failing = stub(call: stub(value!: nil))
+    failing.stubs(:call).raises(Ai::Error::Timeout)
+    Ai::Generations::ExtractStatementOverview.stubs(:new).returns(failing)
+    long = (1..8).map { Ai::PdfReading::Unit.text("page #{_1}", page: _1) }
+
+    assert_empty reader.send(:overview_context, :text, long)
+  end
+
+  test "a long page is cut before a transaction row, never inside one whose description wraps" do
+    rows = (1..12).map { |day| format("%02d/02 CARD PAYMENT TO A LONG MERCHANT NAME\n   REF %04d  -%d.50  1,000.00\n", day, day, day) }
+    page = "Date Description Amount Balance\n#{rows.join}"
+    reader = reading("page one")
+    reader.stubs(:chunk_chars).returns(300)
+
+    units, = reader.send(:text_units, [ page ])
+
+    assert_operator units.size, :>, 1
+    assert_equal page, units.map(&:text).join
+    units.drop(1).each { assert_match %r{\A\d\d/02 CARD}, _1.text, "a unit after the first starts on a row's date" }
+    units.each { |unit| assert_equal unit.text.scan(%r{^\d\d/02 CARD}).size, unit.text.scan(/REF \d{4}/).size, "every row is whole" }
+  end
+
+  test "a unit that starts under a date heading is told it, on the next page too" do
+    day = ->(heading, n) { "#{heading}\n" + (1..n).map { |i| "CARD #{i} SGD - #{i}.00\nAdvice • ADV\n" }.join }
+    page_one = "Transaction History\n#{day.call('Thursday, 3 Dec 2026', 2)}#{day.call('Wednesday, 2 Dec 2026', 6)}"
+    page_two = "CARD 7 SGD - 7.00\nAdvice • ADV\n#{day.call('Tuesday, 1 Dec 2026', 1)}"
+    reader = reading("page one")
+    reader.stubs(:chunk_chars).returns(200)
+
+    units, = reader.send(:text_units, [ page_one, page_two ])
+
+    assert_operator units.size, :>, 2
+    assert_not_includes units.first.text, "continued under"
+    opening_page_two = units.find { _1.first_page == 2 }
+    assert_match(/\A\(continued under the date heading: Wednesday, 2 Dec 2026\)/, opening_page_two.text)
+    units.drop(1).select { |unit| unit.first_page == 1 }.each do |unit|
+      assert_match(/\A(Wednesday|Thursday|\(continued under)/, unit.text, "a cut falls before a date heading or carries one")
+    end
+  end
+
   test "long text pages are chunked at line boundaries unless a line itself is too long" do
     reader = reading("page one")
     reader.stubs(:chunk_chars).returns(12)

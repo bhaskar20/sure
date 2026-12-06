@@ -26,7 +26,9 @@ class ProcessPdfJob < ApplicationJob
       next false if token.present? && !(pdf_import.importing? && pdf_import.reread_token == token)
       next false if token.blank? && pdf_import.reread_token.present?
 
-      pdf_import.update!(status: :importing, reread_token: token, claim: "read")
+      attributes = { status: :importing, reread_token: token, claim: "read" }
+      attributes[:processing_progress] = PdfImport.fresh_progress if pdf_import.processing_progress.blank? || pdf_import.processing_stage == PdfImport::Progress::DONE
+      pdf_import.update!(**attributes)
       true
     end
     return unless claimed
@@ -49,6 +51,7 @@ class ProcessPdfJob < ApplicationJob
     def process(pdf_import, family:, reread_token:, cancelled:)
       return if cancelled.call
 
+      pdf_import.advance_progress!("reading", reread_token:, page_count: pdf_import.pdf_reading.page_count)
       process_result = pdf_import.process_with_ai(reread_token:, cancelled:)
       return unless process_result
       return unless pdf_import.with_claim(reread_token) { true }
@@ -62,21 +65,22 @@ class ProcessPdfJob < ApplicationJob
       # For statements with transactions (bank/credit card), extract and generate import rows
       if statement_with_transactions?(document_type)
         Rails.logger.info("ProcessPdfJob: Extracting transactions for #{document_type} import #{pdf_import.id}")
+        pdf_import.advance_progress!("extracting", reread_token:)
         return unless pdf_import.extract_transactions(reread_token:, cancelled:)
         Rails.logger.info("ProcessPdfJob: Extracted #{pdf_import.extracted_transactions.size} transactions")
 
-        return unless pdf_import.with_claim(reread_token) do
-          pdf_import.generate_rows_from_extracted_data
-          pdf_import.sync_mappings
-          true
-        end
+        pdf_import.advance_progress!("matching", reread_token:)
+        return unless pdf_import.with_claim(reread_token) { pdf_import.generate_rows_from_extracted_data; true }
         Rails.logger.info("ProcessPdfJob: Generated #{pdf_import.rows_count} import rows")
+
+        return unless categorize_rows(pdf_import, reread_token:, cancelled:)
+        return unless pdf_import.with_claim(reread_token) { pdf_import.sync_mappings; true }
       end
 
       # Statements with extracted rows go to pending for user review/publish
       # Other document types are marked complete (no further action needed)
       final_status = statement_with_transactions?(document_type) && pdf_import.rows_count > 0 ? :pending : :complete
-      return unless pdf_import.with_claim(reread_token) { pdf_import.update!(status: final_status, reread_token: nil) }
+      return unless pdf_import.with_claim(reread_token) { pdf_import.update!(status: final_status, reread_token: nil, processing_progress: pdf_import.finished_progress) }
 
       # Only once the result is written: a Stop that wins the last claim check sends no email.
       user = family.users.find_by(role: :admin) || family.users.first
@@ -93,6 +97,20 @@ class ProcessPdfJob < ApplicationJob
         Rails.logger.error("Failed to update import status: #{update_error.message}")
       end
       raise
+    end
+
+    # Gives the rows with no category one from the family's, when its AI categorization is on. The
+    # model call is outside the import's lock; the answers are saved under the claim, so a stale
+    # attempt writes nothing. False when the claim was lost.
+    def categorize_rows(pdf_import, reread_token:, cancelled:)
+      return true unless pdf_import.rows_count.positive? && PdfImport::Categorization.enabled?(pdf_import.family)
+
+      pdf_import.advance_progress!("categorizing", reread_token:)
+      answers = PdfImport::Categorization.new(pdf_import, cancelled:).call
+      pdf_import.with_claim(reread_token) do
+        answers.each { |row_ids, name| pdf_import.rows.where(id: row_ids).update_all(category: name) }
+        true
+      end
     end
 
     # Account errors are distinguishable without showing the provider's message: that text can

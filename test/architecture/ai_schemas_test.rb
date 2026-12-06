@@ -11,6 +11,7 @@ class AiSchemasTest < ActiveSupport::TestCase
     Ai::Generations::SuggestBillSetup => -> { new(charges: [], categories: [], family: nil) },
     Ai::Generations::ReadPdf => -> { new(units: [], file: DocumentFile.new(""), family: nil) },
     Ai::Generations::ExtractBankStatement => -> { new(units: [], file: DocumentFile.new(""), family: nil) },
+    Ai::Generations::ExtractStatementOverview => -> { new(units: [], file: DocumentFile.new(""), family: nil) },
     Ai::Generations::FillStatementGaps => -> { new(fields: Ai::Generations::FillStatementGaps::FIELDS, text: "", known: {}, liability: false, family: nil) },
     Ai::Generations::CleanTransactionNames => -> { new(rows: [ { id: 0, name: "TRF" } ], family: nil) }
   }.freeze

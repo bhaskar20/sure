@@ -5,36 +5,49 @@ class Family::ClassifierRulesTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
 
   setup do
-    @family = Family.create!(name: "Classifier rules family")
+    @family = Family.create!(name: "Classifier rules family", seed_default_categories: false)
     @account = @family.accounts.create!(name: "Rules test", balance: 100, currency: "USD", accountable: Depository.new)
     @coffee = @family.categories.create!(name: "Coffee")
     @groceries = @family.categories.create!(name: "Groceries")
     @tag = @family.tags.create!(name: "Review")
   end
 
-  test "a new family gets the matcher and Bayes at the top of its rules, on, and the AI rules below them, off" do
+  test "a new family gets the matcher, Bayes and AI categorization on, and AI merchant detection off" do
     rules = @family.rules.ordered.includes(:actions)
 
     assert_equal [
       [ "Merchant matcher", 1, true, "fill_similar_merchants" ],
       [ "Category classifier", 2, true, "bayes_categorize" ],
       [ "AI merchant detection", 3, false, "auto_detect_merchants" ],
-      [ "AI categorization", 4, false, "auto_categorize" ]
+      [ "AI categorization", 4, true, "auto_categorize" ]
     ], rules.map { |rule| [ rule.name, rule.position, rule.active?, rule.actions.sole.action_type ] }
     assert rules.all? { |rule| rule.conditions.none? }
   end
 
+  test "a new family is seeded with the default categories, in its own locale" do
+    family = Family.create!(name: "Seeded family", locale: "fr")
+
+    expected = I18n.with_locale("fr") { I18n.t("models.category.defaults.groceries") }
+    assert_includes family.categories.pluck(:name), expected
+    assert_operator family.categories.count, :>=, 15
+  end
+
+  test "seeding can be skipped for a family that builds its own categories" do
+    assert_equal 2, @family.categories.count
+  end
+
   test "an AI rule's switch is whether its rule is on" do
-    assert_not @family.classifier_rule_active?("auto_categorize")
-
-    @family.set_classifier_rule_active!("auto_categorize", true)
-
     assert @family.classifier_rule_active?("auto_categorize")
+
+    @family.set_classifier_rule_active!("auto_categorize", false)
+
+    assert_not @family.classifier_rule_active?("auto_categorize")
     assert_not @family.classifier_rule_active?("auto_detect_merchants")
   end
 
   test "an AI rule that's off sends nothing to the AI" do
     uncategorized("Starbucks Coffee")
+    @family.set_classifier_rule_active!("auto_categorize", false)
 
     assert_no_enqueued_jobs(only: Ai::GenerationJob) do
       ApplyRulesJob.perform_now(@family)
@@ -43,7 +56,6 @@ class Family::ClassifierRulesTest < ActiveSupport::TestCase
 
   test "an AI rule that's on queues the AI after the free steps" do
     uncategorized("Starbucks Coffee")
-    @family.set_classifier_rule_active!("auto_categorize", true)
 
     assert_enqueued_jobs 1, only: Ai::GenerationJob do
       ApplyRulesJob.perform_now(@family)

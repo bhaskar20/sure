@@ -25,6 +25,10 @@ class Ai::Generations::ExtractBankStatement < Ai::Generation
   prompt "extract_bank_statement"
   schema_name "bank_statement"
 
+  # Tokens of statement text or page images in one request. Every row is written out in the
+  # answer, so a window-sized request can take a slow local model past its timeout (Ai::PdfReading
+  # cuts the text into units of EXTRACT_CHUNK_CHARS; this stops the batches packing many of them).
+  BATCH_TOKEN_LIMIT = 3_000
   DATE_WINDOW = 120
   # Balance-checked rows needed before the balance column overrides the model's signs.
   MIN_BALANCE_CHECKS = 3
@@ -83,10 +87,23 @@ class Ai::Generations::ExtractBankStatement < Ai::Generation
   # liability: true for a credit card statement, false for a bank account, nil when the caller
   # doesn't know. It sets which way the running balance moves with money in, so the balance column
   # can correct the model's signs (.with_signs_from_balances).
-  def initialize(units:, file:, family:, user: nil, liability: nil)
+  #
+  # context: what is known about the whole statement before any batch is read (institution,
+  # currency, last four digits, period, the balances printed in its text, a summary). Every batch
+  # is sent it, with what the earlier batches found (#carried_context), so a batch that shows
+  # only part of the statement reads it as part of the whole: the year, the currency, which way
+  # the running balance moves, where the previous batch stopped. The merge falls back on it too.
+  def initialize(units:, file:, family:, user: nil, liability: nil, context: {})
     super(units:, file:, family:, user:)
     @liability = liability
+    @context = context.to_h.compact_blank.symbolize_keys
   end
+
+  attr_reader :context
+
+  def batch_token_limit = BATCH_TOKEN_LIMIT
+
+  def prompt_locals = super.merge(context: context_text)
 
   Checks = Data.define(:reconciles, :amounts_in_source, :dates_anchored, :complete) do
     def initialize(reconciles:, amounts_in_source:, dates_anchored:, complete: nil) = super
@@ -135,13 +152,53 @@ class Ai::Generations::ExtractBankStatement < Ai::Generation
     first = ->(key) { values.lazy.map { _1[key] }.find(&:present?) }
     last = ->(key) { values.reverse.lazy.map { _1[key] }.find(&:present?) }
     periods = values.filter_map { _1[:statement_period] }
+    # What no batch read comes from the statement's own context, so the batches agree with the
+    # whole: a yearless date resolves against the full period, not whichever batch printed one.
     {
-      bank_name: first.(:bank_name), account_holder: first.(:account_holder), account_number: first.(:account_number),
-      currency: first.(:currency), opening_balance: first.(:opening_balance), closing_balance: last.(:closing_balance),
-      statement_period: { start_date: periods.lazy.map { _1[:start_date] }.find(&:present?),
-                          end_date: periods.reverse.lazy.map { _1[:end_date] }.find(&:present?) },
+      bank_name: first.(:bank_name) || context[:institution], account_holder: first.(:account_holder) || context[:account_holder],
+      account_number: first.(:account_number) || context[:account_last4],
+      currency: first.(:currency) || context[:currency],
+      opening_balance: first.(:opening_balance) || context[:opening_balance],
+      closing_balance: last.(:closing_balance) || context[:closing_balance],
+      statement_period: { start_date: periods.lazy.map { _1[:start_date] }.find(&:present?) || context.dig(:period, :start_date),
+                          end_date: periods.reverse.lazy.map { _1[:end_date] }.find(&:present?) || context.dig(:period, :end_date) },
       transactions: kept
     }.then { self.class.with_signs_from_balances(_1, liability: @liability) }
+  end
+
+  # The prompt's statement context: what is known of the whole statement, then where the batches
+  # already read left off. nil when there is nothing to say (a lone batch with no context).
+  def context_text
+    lines = whole_statement_lines + carried_context
+    lines.join("\n").presence
+  end
+
+  def whole_statement_lines
+    period = context[:period]
+    [ ("Summary: #{context[:summary]}" if context[:summary]),
+      ("Institution: #{context[:institution]}" if context[:institution]),
+      ("Account holder: #{context[:account_holder]}" if context[:account_holder]),
+      ("Currency: #{context[:currency]}" if context[:currency]),
+      ("Account ends in: #{context[:account_last4]}" if context[:account_last4]),
+      ("Statement period: #{period[:start_date]} to #{period[:end_date]}" if period.present?),
+      ("Printed opening balance: #{context[:opening_balance]}" if context[:opening_balance]),
+      ("Printed closing balance: #{context[:closing_balance]}" if context[:closing_balance]),
+      (@liability.nil? ? nil : "Account type: #{@liability ? 'credit card or loan (the balance rises with charges)' : 'bank account (the balance rises with money in)'}") ]
+      .compact
+  end
+
+  # What the batches before this one found: the details they read, how many rows, and the last
+  # row with its running balance, so this batch continues from there.
+  def carried_context
+    rows = answered.flat_map { Array(_1[:transactions]) }
+    return [] if rows.empty? && answered.none? { _1[:bank_name] || _1[:statement_period] }
+
+    found = answered.lazy.filter_map { _1[:statement_period] }.find { _1[:start_date] || _1[:end_date] }
+    last = rows.last
+    [ ("Read so far: #{rows.size} transactions, before this part." if rows.any?),
+      ("Period read so far: #{found[:start_date]} to #{found[:end_date]}" if found),
+      ("Last transaction read so far: #{last.values_at(:date, :description, :amount).join(' | ')}#{" | balance #{last[:balance]}" if last[:balance].present?}" if last) ]
+      .compact
   end
 
   def same_row?(row, other) = row.values_at(:date, :amount, :description, :reference) == other.values_at(:date, :amount, :description, :reference)
