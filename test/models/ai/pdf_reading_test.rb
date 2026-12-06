@@ -138,6 +138,53 @@ class Ai::PdfReadingTest < ActiveSupport::TestCase
     assert_match "Cardpayment-HighStPetrolStation", requests.sole.input
   end
 
+  test "an extraction's text units are capped below the model's window, other readings' are not" do
+    reader = reading("page one")
+    reader.stubs(:chunk_chars).returns(100)
+    text = (1..10).map { "line #{_1} of text\n" }.join
+
+    whole, = reader.send(:text_units, [ text ])
+    capped, = reader.send(:text_units, [ text ], max_chunk_chars: 40)
+
+    assert_operator whole.size, :<, capped.size
+    assert capped.all? { _1.text.length <= 40 }
+    assert_equal text, capped.map(&:text).join
+  end
+
+  test "a long statement's first and last two pages are read first, for the context of every batch" do
+    reader = reading("page one")
+    units = (1..8).map { Ai::PdfReading::Unit.text("page #{_1}", page: _1) }
+    seen = nil
+    overview = { bank_name: "YourBank", account_holder: "A. Holder", account_number: "1234", currency: "USD", summary: "Checking, Feb 2019",
+                 opening_balance: 40_000.0, closing_balance: 44_079.83, statement_period: { start_date: "2019-02-01", end_date: "2019-02-28" } }
+    Ai::Generations::ExtractStatementOverview.stubs(:new).with { |units:, **| (seen = units) }.returns(stub(call: stub(value!: overview)))
+
+    context = reader.send(:overview_context, :text, units)
+
+    assert_equal [ 1, 2, 7, 8 ], seen.map(&:first_page)
+    assert_equal "YourBank", context[:institution]
+    assert_equal "1234", context[:account_last4]
+    assert_equal 44_079.83, context[:closing_balance]
+    assert_equal({ start_date: "2019-02-01", end_date: "2019-02-28" }, context[:period])
+  end
+
+  test "no overview for a short statement or the PDF itself, and a failed one is skipped" do
+    reader = reading("page one")
+    Ai::Generations::ExtractStatementOverview.expects(:new).never
+    short = (1..4).map { Ai::PdfReading::Unit.text("page #{_1}", page: _1) }
+
+    assert_empty reader.send(:overview_context, :text, short)
+    assert_empty reader.send(:overview_context, :pdf, [ Ai::PdfReading::Unit.pdf(9) ])
+
+    Ai::Generations::ExtractStatementOverview.unstub(:new)
+    failing = stub(call: stub(value!: nil))
+    failing.stubs(:call).raises(Ai::Error::Timeout)
+    Ai::Generations::ExtractStatementOverview.stubs(:new).returns(failing)
+    long = (1..8).map { Ai::PdfReading::Unit.text("page #{_1}", page: _1) }
+
+    assert_empty reader.send(:overview_context, :text, long)
+  end
+
   test "long text pages are chunked at line boundaries unless a line itself is too long" do
     reader = reading("page one")
     reader.stubs(:chunk_chars).returns(12)

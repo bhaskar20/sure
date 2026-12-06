@@ -55,12 +55,23 @@ class PdfImport::Extraction
         read_as: read_as.to_sym,
         start: PdfImport.last_passing_way(account: pdf_import.account, model:),
         cancelled:,
-        liability: pdf_import.credit_card_statement?
+        liability: pdf_import.credit_card_statement?,
+        context: statement_context
       )
       # String keys: every reader digs with strings, and jsonb keeps the hash as assigned until
       # the record is reloaded.
       Result.new(data: Ai::Generations::ExtractBankStatement.statement(outcome.value).deep_stringify_keys,
                  attributes: pdf_import.reading_attributes(outcome, tuned_model: model))
+    end
+
+    # What is known of the statement before its rows are read: from the upload's own metadata
+    # (the text layer's parser) and what ReadPdf made of it. Sent with every batch.
+    def statement_context
+      statement = pdf_import.account_statement
+      start_on, end_on = statement&.period_start_on, statement&.period_end_on
+      { summary: pdf_import.ai_summary.to_s.truncate(400), institution: pdf_import.statement_institution,
+        currency: (pdf_import.statement_currency_code if statement), account_last4: pdf_import.statement_last4,
+        period: ({ start_date: start_on.iso8601, end_date: end_on.iso8601 } if start_on && end_on) }.compact_blank
     end
 
     def enrich(data)

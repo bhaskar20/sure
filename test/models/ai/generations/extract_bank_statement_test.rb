@@ -321,6 +321,40 @@ class Ai::Generations::ExtractBankStatementTest < ActiveSupport::TestCase
     assert_equal [ -10.0, 400.0, -500.0, -90.0 ], amounts(signed(false, 1000.0, rows))
   end
 
+  test "the statement's context is in every batch's prompt, with what the earlier batches found" do
+    context = { institution: "YourBank", currency: "USD", period: { start_date: "2019-02-01", end_date: "2019-02-28" }, opening_balance: 40_000.0 }
+    generation = Ai::Generations::ExtractBankStatement.new(units: [], file: DocumentFile.new(""), family: nil, liability: false, context:)
+
+    first = generation.prompt_locals[:context]
+    assert_includes first, "Institution: YourBank"
+    assert_includes first, "Statement period: 2019-02-01 to 2019-02-28"
+    assert_includes first, "bank account"
+    assert_not_includes first, "Last transaction read so far", "nothing is carried into the first batch"
+
+    generation.instance_variable_set(:@answered, [ { transactions: [ row("2019-02-04", 2575.0).merge(balance: "42575.00") ] } ])
+    carried = generation.prompt_locals[:context]
+    assert_includes carried, "Read so far: 1 transactions"
+    assert_includes carried, "Last transaction read so far: 2019-02-04 | row | 2575.0 | balance 42575.00"
+  end
+
+  test "no context and no earlier batch leaves the prompt without a context section" do
+    generation = Ai::Generations::ExtractBankStatement.new(units: [], file: DocumentFile.new(""), family: nil)
+
+    assert_nil generation.prompt_locals[:context]
+  end
+
+  test "the merge takes what no batch read from the statement's context" do
+    context = { institution: "YourBank", currency: "USD", account_last4: "1234", period: { start_date: "2019-02-01", end_date: "2019-02-28" } }
+    generation = Ai::Generations::ExtractBankStatement.new(units: [], file: DocumentFile.new(""), family: nil, context:)
+
+    merged = generation.merge_values([ { transactions: [ row("2019-02-04", 5.0) ] }, { currency: "EUR", transactions: [ row("2019-02-05", 6.0) ] } ])
+
+    assert_equal "YourBank", merged[:bank_name]
+    assert_equal "EUR", merged[:currency], "a batch's own reading wins"
+    assert_equal "1234", merged[:account_number]
+    assert_equal({ start_date: "2019-02-01", end_date: "2019-02-28" }, merged[:statement_period])
+  end
+
   private
     def row(date, amount) = { date:, description: "row", amount:, reference: nil, category: nil }
 

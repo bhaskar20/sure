@@ -110,7 +110,8 @@ class AiPromptsTest < ActiveSupport::TestCase
     end
     used += Ai::Config::Model::OCR_PROMPTS.map { "ocr_#{_1}" }
     # extract_pdf's generations each run their own folder; a route entry's prompt doesn't name them.
-    used += [ Ai::Generations::ReadPdf, Ai::Generations::ExtractBankStatement, Ai::Generations::FillStatementGaps,
+    used += [ Ai::Generations::ReadPdf, Ai::Generations::ExtractBankStatement, Ai::Generations::ExtractStatementOverview,
+              Ai::Generations::FillStatementGaps,
               Ai::Generations::CleanTransactionNames ].map(&:prompt_key)
     folders = Ai::Prompt::ROOT.children.select(&:directory?).map { _1.basename.to_s } - %w[shared]
 

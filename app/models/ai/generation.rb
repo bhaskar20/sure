@@ -107,6 +107,10 @@ class Ai::Generation
 
   def items = batch_key ? Array(instance_variable_get(:"@#{batch_key}")) : nil
 
+  # The answers the earlier batches of this call have given, in order: a later batch's
+  # prompt_locals can carry what they found. Empty for the first batch and for a single call.
+  def answered = @answered || []
+
   # What one item costs a request, in tokens, for Ai::Batch: its text by default. A page image
   # costs a fixed estimate (PDF import).
   def item_cost(item) = Assistant::TokenEstimator.estimate(item)
@@ -204,6 +208,7 @@ class Ai::Generation
     def call_batched(routes, batches:, cancelled:, answered_before:)
       remaining = items.dup
       values = []
+      @answered = values   # shared with the per-batch copies (with_items), so they see each answer as it lands
       served = nil
       answered_by = {}
       done = 0

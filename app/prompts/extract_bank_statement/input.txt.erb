@@ -1,3 +1,7 @@
-<% if text %>BANK STATEMENT TEXT (<%= page_label %>):
+<% if context %>STATEMENT CONTEXT (known about the whole statement, and about the part read before this one):
+
+<%= context %>
+
+<% end %><% if text %>BANK STATEMENT TEXT (<%= page_label %>):
 
 <%= text %><% else %>The bank statement is attached (<%= page_label %>).<% end %>
