@@ -685,6 +685,7 @@ en:
           reading: Reading the document
           extracting: Extracting transactions
           matching: Matching against your existing transactions
+          categorizing: Suggesting categories
       stop: Stop
       stopped_title: Processing stopped
       back_to_dashboard: Back to dashboard

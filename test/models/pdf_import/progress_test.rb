@@ -17,7 +17,7 @@ class PdfImport::ProgressTest < ActiveSupport::TestCase
     assert_equal 3.0, @import.stage_seconds("queued")
     assert_equal 20.0, @import.stage_seconds("reading")
     assert_equal 7.0, @import.stage_seconds("extracting", now: @now + 30.seconds)
-    assert_equal %i[done done current pending], PdfImport::Progress::STAGES.map { @import.stage_state(_1) }
+    assert_equal %i[done done current pending], @import.processing_stages.map { @import.stage_state(_1) }
   end
 
   test "advancing leaves updated_at alone, so the stuck-import reaper still sees when the claim was taken" do

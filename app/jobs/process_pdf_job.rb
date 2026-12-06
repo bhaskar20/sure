@@ -70,12 +70,11 @@ class ProcessPdfJob < ApplicationJob
         Rails.logger.info("ProcessPdfJob: Extracted #{pdf_import.extracted_transactions.size} transactions")
 
         pdf_import.advance_progress!("matching", reread_token:)
-        return unless pdf_import.with_claim(reread_token) do
-          pdf_import.generate_rows_from_extracted_data
-          pdf_import.sync_mappings
-          true
-        end
+        return unless pdf_import.with_claim(reread_token) { pdf_import.generate_rows_from_extracted_data; true }
         Rails.logger.info("ProcessPdfJob: Generated #{pdf_import.rows_count} import rows")
+
+        return unless categorize_rows(pdf_import, reread_token:, cancelled:)
+        return unless pdf_import.with_claim(reread_token) { pdf_import.sync_mappings; true }
       end
 
       # Statements with extracted rows go to pending for user review/publish
@@ -98,6 +97,20 @@ class ProcessPdfJob < ApplicationJob
         Rails.logger.error("Failed to update import status: #{update_error.message}")
       end
       raise
+    end
+
+    # Gives the rows with no category one from the family's, when its AI categorization is on. The
+    # model call is outside the import's lock; the answers are saved under the claim, so a stale
+    # attempt writes nothing. False when the claim was lost.
+    def categorize_rows(pdf_import, reread_token:, cancelled:)
+      return true unless pdf_import.rows_count.positive? && PdfImport::Categorization.enabled?(pdf_import.family)
+
+      pdf_import.advance_progress!("categorizing", reread_token:)
+      answers = PdfImport::Categorization.new(pdf_import, cancelled:).call
+      pdf_import.with_claim(reread_token) do
+        answers.each { |row_ids, name| pdf_import.rows.where(id: row_ids).update_all(category: name) }
+        true
+      end
     end
 
     # Account errors are distinguishable without showing the provider's message: that text can

@@ -11,10 +11,10 @@
 module PdfImport::Progress
   extend ActiveSupport::Concern
 
-  STAGES = %w[queued reading extracting matching].freeze
+  STAGES = %w[queued reading extracting matching categorizing].freeze
   DONE = "done".freeze
   # Seconds per stage with nothing to go by; extracting's is per page.
-  DEFAULT_SECONDS = { "queued" => 5.0, "reading" => 20.0, "extracting" => 12.0, "matching" => 5.0 }.freeze
+  DEFAULT_SECONDS = { "queued" => 5.0, "reading" => 20.0, "extracting" => 12.0, "matching" => 5.0, "categorizing" => 30.0 }.freeze
   PER_PAGE_STAGES = %w[extracting].freeze
   HISTORY_SIZE = 20
 
@@ -52,7 +52,9 @@ module PdfImport::Progress
   # The stages this reading goes through. A document that turned out not to be a statement
   # stops after reading.
   def processing_stages
-    ai_processed? && !statement_with_transactions? ? STAGES.first(2) : STAGES
+    return STAGES.first(2) if ai_processed? && !statement_with_transactions?
+
+    categorizing_rows? ? STAGES : STAGES - %w[categorizing]
   end
 
   def stage_state(stage)
@@ -116,6 +118,13 @@ module PdfImport::Progress
   end
 
   private
+    # Categorizing is a step only for a family whose AI categorization is on.
+    def categorizing_rows?
+      return @categorizing_rows if defined?(@categorizing_rows)
+
+      @categorizing_rows = PdfImport::Categorization.enabled?(family)
+    end
+
     def closed_progress(at:)
       progress = (processing_progress.presence || self.class.fresh_progress(at: processing_started_at)).deep_dup
       progress["stages"] ||= {}
