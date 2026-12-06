@@ -12,9 +12,10 @@ module Ai::Batch
 
   module_function
 
-  def first_slice(items, model:, fixed_tokens:, cost:)
+  # limit: the most tokens of items a feature wants in one request, below what the window allows.
+  def first_slice(items, model:, fixed_tokens:, cost:, limit: nil)
     cap = model.batch_size
-    budget = budget_for(model, fixed_tokens)
+    budget = [ budget_for(model, fixed_tokens), limit ].compact.min
     slice = []
     used = 0
 

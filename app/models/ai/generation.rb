@@ -115,6 +115,11 @@ class Ai::Generation
   # costs a fixed estimate (PDF import).
   def item_cost(item) = Assistant::TokenEstimator.estimate(item)
 
+  # The most tokens of items one request should carry, or nil for as many as the window holds. A
+  # feature whose answer grows with its input (every row of a statement written out) sets it, so
+  # a request's time stays bounded however large the model's window is.
+  def batch_token_limit = nil
+
   # Files sent with this request's input (Ai::Attachment): a PDF or page images.
   def attachments = []
 
@@ -217,7 +222,7 @@ class Ai::Generation
         raise Ai::Error::Cancelled, "cancelled" if cancelled&.call
 
         route = routes.find { !@down_marks.down?(_1) } || routes.first
-        slice = Ai::Batch.first_slice(remaining, model: route.model, fixed_tokens: fixed_tokens(route), cost: method(:item_cost))
+        slice = Ai::Batch.first_slice(remaining, model: route.model, fixed_tokens: fixed_tokens(route), cost: method(:item_cost), limit: batch_token_limit)
         @skipped_in_slice.clear   # a unit skipped by two paths in one slice is still one skipped unit
         answers, unanswered = begin
           on_routes(routes, slice)

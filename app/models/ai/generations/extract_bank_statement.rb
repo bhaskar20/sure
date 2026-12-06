@@ -25,6 +25,10 @@ class Ai::Generations::ExtractBankStatement < Ai::Generation
   prompt "extract_bank_statement"
   schema_name "bank_statement"
 
+  # Tokens of statement text or page images in one request. Every row is written out in the
+  # answer, so a window-sized request can take a slow local model past its timeout (Ai::PdfReading
+  # cuts the text into units of EXTRACT_CHUNK_CHARS; this stops the batches packing many of them).
+  BATCH_TOKEN_LIMIT = 3_000
   DATE_WINDOW = 120
   # Balance-checked rows needed before the balance column overrides the model's signs.
   MIN_BALANCE_CHECKS = 3
@@ -96,6 +100,8 @@ class Ai::Generations::ExtractBankStatement < Ai::Generation
   end
 
   attr_reader :context
+
+  def batch_token_limit = BATCH_TOKEN_LIMIT
 
   def prompt_locals = super.merge(context: context_text)
 
