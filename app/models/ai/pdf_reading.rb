@@ -41,7 +41,10 @@ class Ai::PdfReading
   # A line that starts a transaction row: it begins with a date (05/12, 5.12.2026, 2026-12-05,
   # 5 Dec, Dec 5). A page is cut before such a line, so a row whose description wraps onto the
   # next line is never split from its amount.
-  ROW_START = %r{^[ \t]*(?:\d{1,2}[/.\-]\d{1,2}(?:[/.\-]\d{2,4})?|\d{4}-\d{2}-\d{2}|\d{1,2}[ \t]+\p{L}{3,9}\.?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[ \t]+\d{1,2}\b)}i
+  ROW_START = %r{^[ \t]*(?:\d{1,2}[/.\-]\d{1,2}(?:[/.\-]\d{2,4})?|\d{4}-\d{2}-\d{2}|(?:(?:today|yesterday|\p{L}{3,9}day),?[ \t]*)?\d{1,2}[ \t]+\p{L}{3,9}\.?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[ \t]+\d{1,2}\b)}i
+  # A line that is only a date ("Thursday, 3 Dec 2026"): some statements print the date once, as a
+  # heading over that day's transactions, which carry none of their own.
+  DATE_HEADING = /\A[ \t]*(?:(?:today|yesterday|\p{L}{3,9}day),?[ \t]*)?\d{1,2}[ \t]+\p{L}{3,9}\.?(?:[ \t]+\d{4})?[ \t]*\z/i
   # Pages read from each end of a longer statement before its rows, for the context every batch
   # of the extraction is given.
   OVERVIEW_PAGES = 2
@@ -130,6 +133,9 @@ class Ai::PdfReading
     each_way(read_as, start:, attempts:, cancelled:, keep: -> { best }, max_chunk_chars: EXTRACT_CHUNK_CHARS) do |way, units, source, untranscribed_pages|
       balances = printed_balances(source)
       printed = balances.slice(:opening_balance, :closing_balance).transform_values { _1.to_f }
+      # One figure printed as both (a history's current balance) opens and closes nothing: the
+      # checks may use it, but the batches are not told it.
+      printed = {} if printed.size == 2 && printed.values.uniq.size == 1
       # Most certain last: what the upload is known by, then the balances printed in the text.
       batch_context = overview_context(way, units, cancelled:).merge(context).merge(printed)
       result = Ai::Generations::ExtractBankStatement.new(units:, file:, family:, user:, liability:, context: batch_context).call(plan: plan_for(way), cancelled:)
@@ -349,6 +355,7 @@ class Ai::PdfReading
     def text_units(pages, max_chunk_chars: nil)
       limit = [ chunk_chars, max_chunk_chars ].compact.min
       units, blank_pages = [], []
+      heading = nil   # the last date heading read, which a unit that starts under it is told
       pages.each_with_index do |text, index|
         if text.blank?
           blank_pages << index + 1
@@ -357,7 +364,9 @@ class Ai::PdfReading
         position = 0
         while position < text.length
           finish = unit_end(text, position, limit)
-          units << Ai::PdfReading::Unit.text(text[position...finish], page: index + 1)
+          chunk = text[position...finish]
+          units << Ai::PdfReading::Unit.text(under_heading(chunk, heading), page: index + 1)
+          heading = chunk.lines.reverse.find { _1.strip.match?(DATE_HEADING) }&.strip || heading
           position = finish
         end
       end
@@ -366,6 +375,14 @@ class Ai::PdfReading
       # A blank text page can be a scan with no text layer. It isn't in skipped or remaining, so
       # report it here or a mixed PDF would be marked complete with transactions missing.
       [ units, pages.join("\n"), blank_pages ]
+    end
+
+    # A unit that starts below its date heading (on the next page, or after a cut) gets it as a
+    # first line, or its transactions would have no date.
+    def under_heading(chunk, heading)
+      return chunk if heading.nil? || chunk.lines.find { _1.strip.present? }&.strip&.match?(DATE_HEADING)
+
+      "(continued under the date heading: #{heading})\n#{chunk}"
     end
 
     # Where the unit starting at position ends: the page's end when it fits, else before the last

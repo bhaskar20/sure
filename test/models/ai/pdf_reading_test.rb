@@ -199,6 +199,24 @@ class Ai::PdfReadingTest < ActiveSupport::TestCase
     units.each { |unit| assert_equal unit.text.scan(%r{^\d\d/02 CARD}).size, unit.text.scan(/REF \d{4}/).size, "every row is whole" }
   end
 
+  test "a unit that starts under a date heading is told it, on the next page too" do
+    day = ->(heading, n) { "#{heading}\n" + (1..n).map { |i| "CARD #{i} SGD - #{i}.00\nAdvice • ADV\n" }.join }
+    page_one = "Transaction History\n#{day.call('Thursday, 3 Dec 2026', 2)}#{day.call('Wednesday, 2 Dec 2026', 6)}"
+    page_two = "CARD 7 SGD - 7.00\nAdvice • ADV\n#{day.call('Tuesday, 1 Dec 2026', 1)}"
+    reader = reading("page one")
+    reader.stubs(:chunk_chars).returns(200)
+
+    units, = reader.send(:text_units, [ page_one, page_two ])
+
+    assert_operator units.size, :>, 2
+    assert_not_includes units.first.text, "continued under"
+    opening_page_two = units.find { _1.first_page == 2 }
+    assert_match(/\A\(continued under the date heading: Wednesday, 2 Dec 2026\)/, opening_page_two.text)
+    units.drop(1).select { |unit| unit.first_page == 1 }.each do |unit|
+      assert_match(/\A(Wednesday|Thursday|\(continued under)/, unit.text, "a cut falls before a date heading or carries one")
+    end
+  end
+
   test "long text pages are chunked at line boundaries unless a line itself is too long" do
     reader = reading("page one")
     reader.stubs(:chunk_chars).returns(12)
