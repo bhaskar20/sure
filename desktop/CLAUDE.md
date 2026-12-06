@@ -53,3 +53,14 @@ apart. See [README.md](README.md) for the full workflow.
 - Tests: `npm run test:rust`, and `npm run test:smoke` (boots the runtime end to
   end with the app's launcher). The Rails suite runs on the bundled runtime too;
   see the README.
+
+## A fresh worktree
+
+- A new worktree has no `runtime/` or `node_modules/`. Run `npm install` and `npm run runtime:mac` (~15 min,
+  background it) once. Copying another checkout's `runtime/` does not work when its Ruby
+  differs from `.ruby-version`: `runtime:app` then stops on "Your Ruby version is …".
+- Restarting after Rails changes: stop the `sure-desktop` process you started (SIGTERM, so it
+  stops its own Postgres and Valkey), wait for the port to free, `npm run runtime:app`, then
+  `npm run dev:agent`. Stopping only `tauri dev` leaves the app and its server running.
+- The agent app's logs are in its data folder's `logs/` (`rails.log`, `llama.log`); read those
+  to see why a PDF import or AI request failed.
