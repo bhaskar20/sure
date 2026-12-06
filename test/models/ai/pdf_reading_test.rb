@@ -185,6 +185,20 @@ class Ai::PdfReadingTest < ActiveSupport::TestCase
     assert_empty reader.send(:overview_context, :text, long)
   end
 
+  test "a long page is cut before a transaction row, never inside one whose description wraps" do
+    rows = (1..12).map { |day| format("%02d/02 CARD PAYMENT TO A LONG MERCHANT NAME\n   REF %04d  -%d.50  1,000.00\n", day, day, day) }
+    page = "Date Description Amount Balance\n#{rows.join}"
+    reader = reading("page one")
+    reader.stubs(:chunk_chars).returns(300)
+
+    units, = reader.send(:text_units, [ page ])
+
+    assert_operator units.size, :>, 1
+    assert_equal page, units.map(&:text).join
+    units.drop(1).each { assert_match %r{\A\d\d/02 CARD}, _1.text, "a unit after the first starts on a row's date" }
+    units.each { |unit| assert_equal unit.text.scan(%r{^\d\d/02 CARD}).size, unit.text.scan(/REF \d{4}/).size, "every row is whole" }
+  end
+
   test "long text pages are chunked at line boundaries unless a line itself is too long" do
     reader = reading("page one")
     reader.stubs(:chunk_chars).returns(12)

@@ -38,6 +38,10 @@ class Ai::PdfReading
   # writing ~16 tokens a second needs minutes for a window-sized unit. Smaller units are many
   # short requests that each finish, and a failed one costs less to retry.
   EXTRACT_CHUNK_CHARS = 6_000
+  # A line that starts a transaction row: it begins with a date (05/12, 5.12.2026, 2026-12-05,
+  # 5 Dec, Dec 5). A page is cut before such a line, so a row whose description wraps onto the
+  # next line is never split from its amount.
+  ROW_START = %r{^[ \t]*(?:\d{1,2}[/.\-]\d{1,2}(?:[/.\-]\d{2,4})?|\d{4}-\d{2}-\d{2}|\d{1,2}[ \t]+\p{L}{3,9}\.?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[ \t]+\d{1,2}\b)}i
   # Pages read from each end of a longer statement before its rows, for the context every batch
   # of the extraction is given.
   OVERVIEW_PAGES = 2
@@ -352,11 +356,7 @@ class Ai::PdfReading
         end
         position = 0
         while position < text.length
-          finish = [ position + limit, text.length ].min
-          if finish < text.length
-            newline = text.rindex("\n", finish - 1)
-            finish = newline + 1 if newline && newline >= position
-          end
+          finish = unit_end(text, position, limit)
           units << Ai::PdfReading::Unit.text(text[position...finish], page: index + 1)
           position = finish
         end
@@ -366,6 +366,20 @@ class Ai::PdfReading
       # A blank text page can be a scan with no text layer. It isn't in skipped or remaining, so
       # report it here or a mixed PDF would be marked complete with transactions missing.
       [ units, pages.join("\n"), blank_pages ]
+    end
+
+    # Where the unit starting at position ends: the page's end when it fits, else before the last
+    # row that starts in the unit's second half (a row is never cut between its date and its
+    # amount, and the next unit starts on a whole row), else after the last line, else at limit.
+    def unit_end(text, position, limit)
+      finish = [ position + limit, text.length ].min
+      return finish if finish >= text.length
+
+      row = text.rindex(ROW_START, finish - 1)
+      return row if row && row > position + limit / 2
+
+      newline = text.rindex("\n", finish - 1)
+      newline && newline >= position ? newline + 1 : finish
     end
 
     # Half the model's window for one unit, so the prompt and the answer still fit.
