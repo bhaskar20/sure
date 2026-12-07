@@ -258,6 +258,32 @@ class ProcessPdfJobTest < ActiveJob::TestCase
     assert_includes @import.processing_progress["stages"].keys, "categorizing"
   end
 
+  test "lines the rules left open get a question from the model, and the import is otherwise unchanged" do
+    attach_pdf!(@import)
+    @import.stubs(:send_next_steps_email)
+    @import.update_columns(account_id: accounts(:depository).id)
+    @import.family.users.each { _1.update!(preferences: _1.preferences.merge("preview_features_enabled" => true)) }
+    use_ai_routes(embed: [])
+    stub_ai do |request|
+      case request.schema_name
+      when "document_analysis" then { document_type: "bank_statement", summary: "A statement", extracted_data: nil }
+      when "statement_gaps" then { account_name: nil }
+      when "transaction_names" then { names: [ { id: 0, name: "PayLah! top-up" } ] }
+      when "statement_line_reviews" then { reviews: request.input.lines.map { { id: _1.split("\t").first.to_i, verdict: "unsure", question: "Whose wallet?" } } }
+      else
+        { bank_name: "Bank", account_holder: nil, account_number: nil, currency: "USD", opening_balance: 100.0, closing_balance: 0.0,
+          statement_period: { start_date: "2024-01-01", end_date: "2024-01-31" },
+          transactions: [ { date: "2024-01-05", description: "TRF TOP-UP TO PAYLAH!", amount: -100.0, reference: nil, category: nil } ] }
+      end
+    end
+
+    ProcessPdfJob.perform_now(@import)
+
+    row = @import.reload.rows.first
+    assert_equal "Whose wallet?", row.counterparty_question
+    assert_equal "internal_untracked", row.counterparty_class
+  end
+
   test "records each stage of a statement reading, ending done" do
     attach_pdf!(@import)
     @import.stubs(:send_next_steps_email)

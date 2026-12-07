@@ -112,7 +112,7 @@ class AiPromptsTest < ActiveSupport::TestCase
     # extract_pdf's generations each run their own folder; a route entry's prompt doesn't name them.
     used += [ Ai::Generations::ReadPdf, Ai::Generations::ExtractBankStatement, Ai::Generations::ExtractStatementOverview,
               Ai::Generations::FillStatementGaps,
-              Ai::Generations::CleanTransactionNames ].map(&:prompt_key)
+              Ai::Generations::CleanTransactionNames, Ai::Generations::ReviewStatementLines ].map(&:prompt_key)
     folders = Ai::Prompt::ROOT.children.select(&:directory?).map { _1.basename.to_s } - %w[shared]
 
     assert_empty folders - used, "prompt folders no route can name"

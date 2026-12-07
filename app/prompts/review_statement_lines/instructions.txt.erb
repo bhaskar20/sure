@@ -1,0 +1,7 @@
+Each input line is tab separated: an id, the direction of the money ("out" or "in"), the amount, how the app first read the line ("own_money" when it looks like the user moving money between their own accounts, "unknown" when it could not tell), and the description copied from the user's bank statement.
+For each line decide:
+- own_money: the description clearly says the money stays with the user: a transfer to their own account, a top-up of their own wallet, a credit card bill payment, a transfer marked SELF.
+- external: the money went to or came from someone or something else: a shop, a person, an employer, a bill. A top-up that pays a third party or service ("TOP-UP STARHUB") is external.
+- unsure: the description is consistent with both. A top-up or transfer to a wallet or app (PayLah!, GrabPay, PayNow) is unsure when it does not say whose account it is.
+For every unsure line, and every line whose verdict differs from how the app read it, write one short question for the user ("Is this top-up to your own PayLah! wallet, or a payment to someone else?"). Otherwise the question is null.
+Never guess. Prefer unsure over a verdict the description does not support. Return every id once.

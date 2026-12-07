@@ -341,6 +341,7 @@ class PdfImport < Import
     {
       internal: counts["internal_tracked"] + counts["internal_untracked"],
       needs_decision: counts["unknown"],
+      questions: rows.where(counterparty_user_set: false).count(&:counterparty_question),
       total: total,
       classified: total - counts[nil]
     }

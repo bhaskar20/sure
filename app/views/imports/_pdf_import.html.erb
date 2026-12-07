@@ -69,6 +69,11 @@
                   <%= t("imports.pdf_import.counterparty_needs_decision", count: counterparty[:needs_decision]) %>
                 </span>
               <% end %>
+              <% if counterparty[:questions].positive? %>
+                <span class="block mt-1 text-xs text-subdued">
+                  <%= t("imports.pdf_import.counterparty_questions", count: counterparty[:questions]) %>
+                </span>
+              <% end %>
             </p>
           </div>
         <% end %>

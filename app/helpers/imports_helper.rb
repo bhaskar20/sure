@@ -148,7 +148,7 @@ module ImportsHelper
   # Why the line was classified as it was, for the cell's tooltip. Evidence
   # about an account the reviewer cannot see is left out.
   def counterparty_reasons_text(row)
-    texts = [ counterparty_publish_plan(row) ]
+    texts = [ row.counterparty_question, counterparty_publish_plan(row) ]
     if row.counterparty_class == "internal_tracked" && counterparty_effective_choice(row) == "unknown" && row.counterparty_account_id.present?
       texts << t("imports.counterparty.reasons.not_linkable")
     end

@@ -73,6 +73,7 @@ class ProcessPdfJob < ApplicationJob
         return unless pdf_import.with_claim(reread_token) { pdf_import.generate_rows_from_extracted_data; true }
         Rails.logger.info("ProcessPdfJob: Generated #{pdf_import.rows_count} import rows")
 
+        return unless review_ambiguous_rows(pdf_import, reread_token:, cancelled:)
         return unless categorize_rows(pdf_import, reread_token:, cancelled:)
         return unless pdf_import.with_claim(reread_token) { pdf_import.sync_mappings; true }
       end
@@ -97,6 +98,19 @@ class ProcessPdfJob < ApplicationJob
         Rails.logger.error("Failed to update import status: #{update_error.message}")
       end
       raise
+    end
+
+    # Asks the model about the lines the counterparty rules left open and keeps its questions on
+    # them for the review. The model call is outside the import's lock; the answers are saved under
+    # the claim. False when the claim was lost.
+    def review_ambiguous_rows(pdf_import, reread_token:, cancelled:)
+      return true unless pdf_import.rows_count.positive? && PdfImport::AmbiguityReview.enabled?(pdf_import)
+
+      reviews = PdfImport::AmbiguityReview.new(pdf_import, cancelled:).call
+      pdf_import.with_claim(reread_token) do
+        PdfImport::AmbiguityReview.record(pdf_import, reviews)
+        true
+      end
     end
 
     # Gives the rows with no category one from the family's, when its AI categorization is on. The

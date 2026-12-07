@@ -1,0 +1,1 @@
+<%= lines.map { |line| [ line[:id], line[:direction], line[:amount], line[:read_as], line[:text].to_s.squish ].join("\t") }.join("\n") %>
