@@ -663,12 +663,32 @@ en:
         zero: None of the %{total} lines look like money moving between your own accounts.
         one: 1 of %{total} lines looks like money moving between your own accounts.
         other: "%{count} of %{total} lines look like money moving between your own accounts."
+      counterparty_questions:
+        one: 1 line is worth a second look; hover its Counterparty cell to see why.
+        other: "%{count} lines are worth a second look; hover their Counterparty cells to see why."
       counterparty_needs_decision:
         one: 1 line needs your decision in the review.
         other: "%{count} lines need your decision in the review."
       processing_title: Processing your PDF
-      processing_description: We're analyzing your document using AI. This may take a moment. You'll receive an email when the analysis is complete.
-      check_status: Check status
+      progress:
+        label: Processing progress
+        eta_minutes:
+          one: About 1 minute left
+          other: About %{count} minutes left
+        eta_under_minute: Less than a minute left
+        eta_longer: This is taking a little longer than usual
+        started: Started %{time} ago.
+        email_notice: You can leave this page; we'll email you when it's done.
+        seconds:
+          one: 1s
+          other: "%{count}s"
+        minutes_seconds: "%{minutes}m %{seconds}s"
+        stages:
+          queued: Waiting to start
+          reading: Reading the document
+          extracting: Extracting transactions
+          matching: Matching against your existing transactions
+          categorizing: Suggesting categories
       stop: Stop
       stopped_title: Processing stopped
       back_to_dashboard: Back to dashboard

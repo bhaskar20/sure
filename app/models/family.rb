@@ -181,6 +181,10 @@ class Family < ApplicationRecord
 
   before_validation :normalize_currency
   before_validation :normalize_enabled_currencies!
+  # Off for families that build their own categories (demo data, the Bayes eval): the
+  # defaults' names would collide with theirs.
+  attribute :seed_default_categories, :boolean, default: true
+  after_create_commit :add_default_categories, if: :seed_default_categories
   after_create_commit :add_classifier_rules
 
   def primary_currency_code
@@ -484,9 +488,11 @@ class Family < ApplicationRecord
 
   # The AI steps are built-in rules too (AI merchant detection, AI
   # categorization), below the free ones so they only get what those left.
-  # They start off: turning one on sends transaction data to the configured
-  # AI provider, which may be a cloud service.
+  # Either sends transaction data to the configured AI provider, which may be
+  # a cloud service. Categorization starts on, like the free classifiers;
+  # merchant detection starts off.
   AI_CLASSIFIER_ACTION_TYPES = %w[auto_detect_merchants auto_categorize].freeze
+  INACTIVE_BY_DEFAULT_ACTION_TYPES = %w[auto_detect_merchants].freeze
   BUILTIN_RULE_ACTION_TYPES = (CLASSIFIER_ACTION_TYPES + AI_CLASSIFIER_ACTION_TYPES).freeze
 
   CLASSIFIER_RULE_NAME_KEYS = {
@@ -957,8 +963,13 @@ class Family < ApplicationRecord
     # Category classifier, AI merchant detection, AI categorization.
     def add_classifier_rules
       BUILTIN_RULE_ACTION_TYPES.reverse_each do |action_type|
-        add_classifier_rule!(action_type, active: !AI_CLASSIFIER_ACTION_TYPES.include?(action_type))
+        add_classifier_rule!(action_type, active: !INACTIVE_BY_DEFAULT_ACTION_TYPES.include?(action_type))
       end
+    end
+
+    # Named in the family's locale, not the request's, as investment_contributions_category is.
+    def add_default_categories
+      I18n.with_locale(locale) { categories.bootstrap! }
     end
 
     def categorizable_transactions

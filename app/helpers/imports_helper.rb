@@ -66,6 +66,14 @@ module ImportsHelper
     counterparty_column?(import) ? import.column_keys + [ :counterparty ] : import.column_keys
   end
 
+  # A stage's duration on the PDF processing page: "8s", "1m 05s".
+  def pdf_progress_duration(seconds)
+    seconds = seconds.to_i
+    return t("imports.pdf_import.progress.seconds", count: seconds) if seconds < 60
+
+    t("imports.pdf_import.progress.minutes_seconds", minutes: seconds / 60, seconds: format("%02d", seconds % 60))
+  end
+
   def counterparty_column?(import)
     import.is_a?(PdfImport) && import.account.present? && preview_features_enabled?
   end
@@ -140,7 +148,7 @@ module ImportsHelper
   # Why the line was classified as it was, for the cell's tooltip. Evidence
   # about an account the reviewer cannot see is left out.
   def counterparty_reasons_text(row)
-    texts = [ counterparty_publish_plan(row) ]
+    texts = [ row.counterparty_question, counterparty_publish_plan(row) ]
     if row.counterparty_class == "internal_tracked" && counterparty_effective_choice(row) == "unknown" && row.counterparty_account_id.present?
       texts << t("imports.counterparty.reasons.not_linkable")
     end

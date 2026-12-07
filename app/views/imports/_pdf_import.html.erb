@@ -1,5 +1,10 @@
 <%# locals: (import:) %>
 
+<%# While the job runs, the frame polls this page and swaps itself in place; target _top keeps
+    the finished states' links and forms navigating the whole page. %>
+<% processing = import.importing? || (import.pending? && import.rows_count.zero?) %>
+<%= turbo_frame_tag dom_id(import, :pdf_status), target: "_top", class: "h-full block",
+      data: processing ? { controller: "polling", polling_url_value: import_path(import), polling_interval_value: 3000 } : {} do %>
 <div class="h-full flex flex-col justify-center items-center">
   <div class="space-y-6 max-w-lg w-full">
     <% if import.pending? && import.rows_count > 0 %>
@@ -62,6 +67,11 @@
               <% if counterparty[:needs_decision].positive? %>
                 <span class="block mt-1 text-xs text-subdued">
                   <%= t("imports.pdf_import.counterparty_needs_decision", count: counterparty[:needs_decision]) %>
+                </span>
+              <% end %>
+              <% if counterparty[:questions].positive? %>
+                <span class="block mt-1 text-xs text-subdued">
+                  <%= t("imports.pdf_import.counterparty_questions", count: counterparty[:questions]) %>
                 </span>
               <% end %>
             </p>
@@ -134,17 +144,9 @@
       <%= render "imports/pdf_reread", import: %>
 
     <% elsif import.importing? || import.pending? %>
-      <div class="mx-auto bg-gray-tint-5 h-8 w-8 rounded-full flex items-center justify-center">
-        <%= icon "loader", class: "animate-pulse" %>
-      </div>
-
-      <div class="text-center space-y-2">
-        <h1 class="font-medium text-primary text-center text-3xl"><%= t("imports.pdf_import.processing_title") %></h1>
-        <p class="text-sm text-secondary"><%= t("imports.pdf_import.processing_description") %></p>
-      </div>
+      <%= render "imports/pdf_processing", import: %>
 
       <div class="space-y-2 flex flex-col">
-        <%= render DS::Link.new(text: t("imports.pdf_import.check_status"), href: import_path(import), variant: "primary", full_width: true) %>
         <% if import.stoppable_by?(Current.user) %>
           <%= render DS::Button.new(
                 text: t("imports.pdf_import.stop"),
@@ -272,3 +274,4 @@
     <% end %>
   </div>
 </div>
+<% end %>

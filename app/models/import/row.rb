@@ -98,6 +98,13 @@ class Import::Row < ApplicationRecord
     self.counterparty_user_set = true
   end
 
+  # The question the AI review left for the reviewer about this line, until they decide it.
+  def counterparty_question
+    return if counterparty_user_set
+
+    Array(counterparty_reasons).find { _1["code"] == PdfImport::AmbiguityReview::REASON_CODE }&.dig("question").presence
+  end
+
   def counterparty_internal?
     counterparty_class.in?(%w[internal_tracked internal_untracked])
   end

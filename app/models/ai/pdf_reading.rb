@@ -33,6 +33,21 @@ class Ai::PdfReading
   STATEMENT_TYPES = %w[bank_statement credit_card_statement].freeze
   # Characters per text unit for a model whose window isn't known.
   UNKNOWN_WINDOW_CHUNK_CHARS = 3_000
+  # Characters per text unit when extracting a statement, whatever the model's window. The
+  # answer is every row written out, so a request's time follows its input: a small local model
+  # writing ~16 tokens a second needs minutes for a window-sized unit. Smaller units are many
+  # short requests that each finish, and a failed one costs less to retry.
+  EXTRACT_CHUNK_CHARS = 6_000
+  # A line that starts a transaction row: it begins with a date (05/12, 5.12.2026, 2026-12-05,
+  # 5 Dec, Dec 5). A page is cut before such a line, so a row whose description wraps onto the
+  # next line is never split from its amount.
+  ROW_START = %r{^[ \t]*(?:\d{1,2}[/.\-]\d{1,2}(?:[/.\-]\d{2,4})?|\d{4}-\d{2}-\d{2}|(?:(?:today|yesterday|\p{L}{3,9}day),?[ \t]*)?\d{1,2}[ \t]+\p{L}{3,9}\.?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[ \t]+\d{1,2}\b)}i
+  # A line that is only a date ("Thursday, 3 Dec 2026"): some statements print the date once, as a
+  # heading over that day's transactions, which carry none of their own.
+  DATE_HEADING = /\A[ \t]*(?:(?:today|yesterday|\p{L}{3,9}day),?[ \t]*)?\d{1,2}[ \t]+\p{L}{3,9}\.?(?:[ \t]+\d{4})?[ \t]*\z/i
+  # Pages read from each end of a longer statement before its rows, for the context every batch
+  # of the extraction is given.
+  OVERVIEW_PAGES = 2
   # One page can exceed the renderer's size limit while the rest render. Those failures leave that
   # page untranscribed; a missing renderer or unreadable file is failure of the way as a whole.
   PAGE_LOCAL_RENDER_ERRORS = %i[too_large blank_page timeout failed].freeze
@@ -110,14 +125,22 @@ class Ai::PdfReading
   # The statement's extraction (ExtractBankStatement), checked, from the first way that passes.
   # liability: whether the statement is a card's or loan's (true), a bank account's (false) or
   # unknown (nil); ExtractBankStatement corrects signs from the balance column when it is known.
-  def extract(read_as: :auto, start: nil, cancelled: nil, liability: nil)
+  # context: what is known of the whole statement, sent with every batch (see
+  # Ai::Generations::ExtractBankStatement); the balances printed in the text are added to it.
+  def extract(read_as: :auto, start: nil, cancelled: nil, liability: nil, context: {})
     attempts = []
     best = nil
-    each_way(read_as, start:, attempts:, cancelled:, keep: -> { best }) do |way, units, source, untranscribed_pages|
-      result = Ai::Generations::ExtractBankStatement.new(units:, file:, family:, user:, liability:).call(plan: plan_for(way), cancelled:)
+    each_way(read_as, start:, attempts:, cancelled:, keep: -> { best }, max_chunk_chars: EXTRACT_CHUNK_CHARS) do |way, units, source, untranscribed_pages|
+      balances = printed_balances(source)
+      printed = balances.slice(:opening_balance, :closing_balance).transform_values { _1.to_f }
+      # One figure printed as both (a history's current balance) opens and closes nothing: the
+      # checks may use it, but the batches are not told it.
+      printed = {} if printed.size == 2 && printed.values.uniq.size == 1
+      # Most certain last: what the upload is known by, then the balances printed in the text.
+      batch_context = overview_context(way, units, cancelled:).merge(context).merge(printed)
+      result = Ai::Generations::ExtractBankStatement.new(units:, file:, family:, user:, liability:, context: batch_context).call(plan: plan_for(way), cancelled:)
       result.value!
 
-      balances = printed_balances(source)
       # The checks reconcile against the balances printed in the text layer. Keep those values in
       # the retained extraction too: PdfImport#extract_transactions stores them as the statement's
       # balances, and the model's own figures can be wrong even when the rows reconcile.
@@ -216,7 +239,7 @@ class Ai::PdfReading
     # `keep` answers whether an extraction is already in hand: an outage on a later way (a 5xx, a
     # timeout, an unreachable server) then ends the search with that extraction, flagged, rather
     # than failing the import. With nothing in hand the outage is raised to the caller.
-    def each_way(read_as, attempts:, start: nil, cancelled: nil, keep: -> { nil })
+    def each_way(read_as, attempts:, start: nil, cancelled: nil, keep: -> { nil }, max_chunk_chars: nil)
       if max_pages
         # A count that can't be read isn't zero: the PDF itself could still go to a model.
         raise Ai::Error::Unavailable.new(render_reason(@page_count_error), code: @page_count_error) if page_count.nil?
@@ -231,7 +254,7 @@ class Ai::PdfReading
         end
 
         begin
-          units, source, untranscribed_pages = units_for(way, cancelled:)
+          units, source, untranscribed_pages = units_for(way, cancelled:, max_chunk_chars:)
           yield way, units, source, untranscribed_pages
         rescue Ai::Error::Cancelled
           raise   # a cancellation ends the whole import, not just this way
@@ -270,6 +293,30 @@ class Ai::PdfReading
       raise Ai::Error::Unavailable.new(reason || :no_way_to_read, code: render_error)
     end
 
+    # The statement's first and last OVERVIEW_PAGES pages, read before its rows: who and what it
+    # is, its period and both balances, which a batch from the middle can't see. Nothing for a
+    # statement short enough that its first batches already show it, or one sent as the PDF
+    # itself. A failed overview isn't a failed extraction: the batches go without it.
+    def overview_context(way, units, cancelled: nil)
+      return {} if way == :pdf
+
+      pages = units.flat_map { (_1.first_page.._1.last_page).to_a }.uniq.sort
+      return {} if pages.size <= OVERVIEW_PAGES * 2
+
+      edges = pages.first(OVERVIEW_PAGES) + pages.last(OVERVIEW_PAGES)
+      picked = units.select { |unit| (unit.first_page..unit.last_page).any? { edges.include?(_1) } }
+      value = Ai::Generations::ExtractStatementOverview.new(units: picked, file:, family:, user:).call(plan: plan_for(way), cancelled:).value!
+      period = value[:statement_period].to_h.compact_blank
+      { institution: value[:bank_name], account_holder: value[:account_holder], account_last4: value[:account_number],
+        currency: value[:currency], summary: value[:summary], opening_balance: value[:opening_balance],
+        closing_balance: value[:closing_balance], period: period.presence }.compact_blank
+    rescue Ai::Error::Cancelled
+      raise
+    rescue Ai::Error::Base, DocumentFile::Error => error
+      Rails.logger.warn("[Ai::PdfReading] statement overview skipped: #{error.class.name}")
+      {}
+    end
+
     def render_reason(code) = RENDER_REASONS.fetch(code, :render_failed)
 
     def reason_for(way)
@@ -293,21 +340,22 @@ class Ai::PdfReading
 
     # [units, the text the model reads or nil, pages nothing read: no OCR route could transcribe
     # them, or the text layer was empty for a page that may still hold a scan].
-    def units_for(way, cancelled: nil)
+    def units_for(way, cancelled: nil, max_chunk_chars: nil)
       case way
       when :pdf then [ [ Ai::PdfReading::Unit.pdf(page_count || 1) ], nil, [] ]
-      when :text then text_units(text_pages)
+      when :text then text_units(text_pages, max_chunk_chars:)
       when :images then [ (1..page_count).map { Ai::PdfReading::Unit.page(_1) }, nil, [] ]
       when :ocr
         transcription = transcribe(cancelled:)
-        units, source = text_units(transcription.pages)
+        units, source = text_units(transcription.pages, max_chunk_chars:)
         [ units, source, transcription.untranscribed_pages ]
       end
     end
 
-    def text_units(pages)
-      limit = chunk_chars
+    def text_units(pages, max_chunk_chars: nil)
+      limit = [ chunk_chars, max_chunk_chars ].compact.min
       units, blank_pages = [], []
+      heading = nil   # the last date heading read, which a unit that starts under it is told
       pages.each_with_index do |text, index|
         if text.blank?
           blank_pages << index + 1
@@ -315,12 +363,10 @@ class Ai::PdfReading
         end
         position = 0
         while position < text.length
-          finish = [ position + limit, text.length ].min
-          if finish < text.length
-            newline = text.rindex("\n", finish - 1)
-            finish = newline + 1 if newline && newline >= position
-          end
-          units << Ai::PdfReading::Unit.text(text[position...finish], page: index + 1)
+          finish = unit_end(text, position, limit)
+          chunk = text[position...finish]
+          units << Ai::PdfReading::Unit.text(under_heading(chunk, heading), page: index + 1)
+          heading = chunk.lines.reverse.find { _1.strip.match?(DATE_HEADING) }&.strip || heading
           position = finish
         end
       end
@@ -329,6 +375,28 @@ class Ai::PdfReading
       # A blank text page can be a scan with no text layer. It isn't in skipped or remaining, so
       # report it here or a mixed PDF would be marked complete with transactions missing.
       [ units, pages.join("\n"), blank_pages ]
+    end
+
+    # A unit that starts below its date heading (on the next page, or after a cut) gets it as a
+    # first line, or its transactions would have no date.
+    def under_heading(chunk, heading)
+      return chunk if heading.nil? || chunk.lines.find { _1.strip.present? }&.strip&.match?(DATE_HEADING)
+
+      "(continued under the date heading: #{heading})\n#{chunk}"
+    end
+
+    # Where the unit starting at position ends: the page's end when it fits, else before the last
+    # row that starts in the unit's second half (a row is never cut between its date and its
+    # amount, and the next unit starts on a whole row), else after the last line, else at limit.
+    def unit_end(text, position, limit)
+      finish = [ position + limit, text.length ].min
+      return finish if finish >= text.length
+
+      row = text.rindex(ROW_START, finish - 1)
+      return row if row && row > position + limit / 2
+
+      newline = text.rindex("\n", finish - 1)
+      newline && newline >= position ? newline + 1 : finish
     end
 
     # Half the model's window for one unit, so the prompt and the answer still fit.

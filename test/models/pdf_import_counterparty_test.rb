@@ -316,6 +316,18 @@ class PdfImportCounterpartyTest < ActiveSupport::TestCase
     assert_equal "internal_untracked", row.counterparty_class
   end
 
+  test "a top-up of a known wallet the family has not told Sure about stays spending" do
+    row = generate(extracted(amount: -20.37, name: "TRF TOP-UP TO PAYLAH! : 93415445")).sole
+
+    assert_equal "external", row.counterparty_class
+  end
+
+  test "a wallet top-up that also says SELF is own money" do
+    row = generate(extracted(amount: -20.37, name: "TRF TOP-UP TO PAYLAH! SELF")).sole
+
+    assert_equal "internal_untracked", row.counterparty_class
+  end
+
   test "a top-up of something that is not a known wallet or account is spending" do
     row = generate(extracted(amount: -30, name: "SINGTEL PREPAID TOP UP STARHUB")).sole
 
@@ -328,7 +340,7 @@ class PdfImportCounterpartyTest < ActiveSupport::TestCase
 
     @savings.update!(status: "disabled")
 
-    assert_equal({ internal: 0, needs_decision: 1, total: 2, classified: 2 }, @import.counterparty_summary(@admin))
+    assert_equal({ internal: 0, needs_decision: 1, questions: 0, total: 2, classified: 2 }, @import.counterparty_summary(@admin))
   end
 
   test "unlinking or deleting the statement takes its identifiers with it" do

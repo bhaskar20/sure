@@ -398,6 +398,31 @@ class ImportsControllerTest < ActionDispatch::IntegrationTest
     assert_select "[data-turbo-confirm]"
   end
 
+  test "a processing pdf import shows its stages and an estimate, and polls until it finishes" do
+    import = imports(:pdf)
+    import.pdf_file.attach(
+      io: StringIO.new(file_fixture("imports/sample_bank_statement.pdf").binread),
+      filename: "sample_bank_statement.pdf",
+      content_type: "application/pdf"
+    )
+    import.update!(status: :importing, claim: "read", processing_progress: PdfImport.fresh_progress(at: 10.seconds.ago))
+    import.advance_progress!("reading", page_count: 2)
+
+    get import_url(import)
+
+    assert_response :success
+    assert_select "turbo-frame[data-controller=polling][data-polling-url-value=?]", import_path(import)
+    assert_select "li[aria-current=step]", text: /#{I18n.t("imports.pdf_import.progress.stages.reading")}/
+    assert_select "li", text: I18n.t("imports.pdf_import.progress.stages.extracting")
+    assert_select "[role=progressbar]"
+    assert_includes response.body, I18n.t("imports.pdf_import.progress.eta_under_minute")
+
+    import.update!(status: :complete, document_type: "financial_document", processing_progress: import.finished_progress)
+    get import_url(import)
+
+    assert_select "turbo-frame[data-controller=polling]", count: 0
+  end
+
   test "a pdf import offers Stop only while processing, then shows the stopped copy" do
     import = imports(:pdf)
     import.pdf_file.attach(

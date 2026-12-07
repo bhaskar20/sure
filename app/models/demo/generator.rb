@@ -186,6 +186,7 @@ class Demo::Generator
     def create_family_and_users!(family_name, email, onboarded:, subscribed:)
       family = Family.create!(
         name: family_name,
+        seed_default_categories: false,
         currency: "USD",
         locale: "en",
         country: "US",
@@ -259,38 +260,44 @@ class Demo::Generator
       api_key
     end
 
+    # A family that signed up already has the default categories, some under the same names:
+    # those are reshaped into the demo's tree rather than duplicated or deleted.
+    def demo_category(family, name:, color:, parent: nil)
+      family.categories.find_or_initialize_by(name: name).tap { |category| category.update!(color: color, parent: parent) }
+    end
+
     def create_realistic_categories!(family)
       # Income categories (3 total)
-      @salary_cat = family.categories.create!(name: "Salary", color: "#10b981")
-      @freelance_cat = family.categories.create!(name: "Freelance", color: "#059669")
-      @investment_income_cat = family.categories.create!(name: "Investment Income", color: "#047857")
+      @salary_cat = demo_category(family, name: "Salary", color: "#10b981")
+      @freelance_cat = demo_category(family, name: "Freelance", color: "#059669")
+      @investment_income_cat = demo_category(family, name: "Investment Income", color: "#047857")
 
       # Expense categories with subcategories (12 total)
-      @housing_cat = family.categories.create!(name: "Housing", color: "#dc2626")
-      @rent_cat = family.categories.create!(name: "Rent/Mortgage", parent: @housing_cat, color: "#b91c1c")
-      @utilities_cat = family.categories.create!(name: "Utilities", parent: @housing_cat, color: "#991b1b")
+      @housing_cat = demo_category(family, name: "Housing", color: "#dc2626")
+      @rent_cat = demo_category(family, name: "Rent/Mortgage", parent: @housing_cat, color: "#b91c1c")
+      @utilities_cat = demo_category(family, name: "Utilities", parent: @housing_cat, color: "#991b1b")
 
-      @food_cat = family.categories.create!(name: "Food & Dining", color: "#ea580c")
-      @groceries_cat = family.categories.create!(name: "Groceries", parent: @food_cat, color: "#c2410c")
-      @restaurants_cat = family.categories.create!(name: "Restaurants", parent: @food_cat, color: "#9a3412")
-      @coffee_cat = family.categories.create!(name: "Coffee & Takeout", parent: @food_cat, color: "#7c2d12")
+      @food_cat = demo_category(family, name: "Food & Dining", color: "#ea580c")
+      @groceries_cat = demo_category(family, name: "Groceries", parent: @food_cat, color: "#c2410c")
+      @restaurants_cat = demo_category(family, name: "Restaurants", parent: @food_cat, color: "#9a3412")
+      @coffee_cat = demo_category(family, name: "Coffee & Takeout", parent: @food_cat, color: "#7c2d12")
 
-      @transportation_cat = family.categories.create!(name: "Transportation", color: "#2563eb")
-      @gas_cat = family.categories.create!(name: "Gas", parent: @transportation_cat, color: "#1d4ed8")
-      @car_payment_cat = family.categories.create!(name: "Car Payment", parent: @transportation_cat, color: "#1e40af")
+      @transportation_cat = demo_category(family, name: "Transportation", color: "#2563eb")
+      @gas_cat = demo_category(family, name: "Gas", parent: @transportation_cat, color: "#1d4ed8")
+      @car_payment_cat = demo_category(family, name: "Car Payment", parent: @transportation_cat, color: "#1e40af")
 
-      @entertainment_cat = family.categories.create!(name: "Entertainment", color: "#7c3aed")
-      @healthcare_cat = family.categories.create!(name: "Healthcare", color: "#db2777")
-      @shopping_cat = family.categories.create!(name: "Shopping", color: "#059669")
-      @travel_cat = family.categories.create!(name: "Travel", color: "#0891b2")
-      @personal_care_cat = family.categories.create!(name: "Personal Care", color: "#be185d")
+      @entertainment_cat = demo_category(family, name: "Entertainment", color: "#7c3aed")
+      @healthcare_cat = demo_category(family, name: "Healthcare", color: "#db2777")
+      @shopping_cat = demo_category(family, name: "Shopping", color: "#059669")
+      @travel_cat = demo_category(family, name: "Travel", color: "#0891b2")
+      @personal_care_cat = demo_category(family, name: "Personal Care", color: "#be185d")
 
       # Additional high-level expense categories to reach 13 top-level items
-      @insurance_cat = family.categories.create!(name: "Insurance", color: "#6366f1")
-      @misc_cat      = family.categories.create!(name: "Miscellaneous", color: "#6b7280")
+      @insurance_cat = demo_category(family, name: "Insurance", color: "#6366f1")
+      @misc_cat      = demo_category(family, name: "Miscellaneous", color: "#6b7280")
 
       # Interest expense bucket
-      @interest_cat = family.categories.create!(name: "Loan Interest", color: "#475569")
+      @interest_cat = demo_category(family, name: "Loan Interest", color: "#475569")
     end
 
     # Example rules, two groups and one rule without a group, so the rules page

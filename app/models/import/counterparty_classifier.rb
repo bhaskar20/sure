@@ -220,7 +220,11 @@ class Import::CounterpartyClassifier
         end
       end
 
-      if generic.positive?
+      # A wallet top-up that names no account the family has told Sure about is as likely a
+      # payment (to a merchant's balance, a friend's wallet) as a move of the family's own money,
+      # so on its own it stays spending.
+      own_money = generic_reasons.any? { |reason| reason["code"] != "wallet_topup" }
+      if generic.positive? && own_money
         Classification.new(counterparty_class: "internal_untracked", account_id: nil, entry_id: nil, confidence: generic.round(4), reasons: generic_reasons)
       else
         Classification.new(counterparty_class: "external", account_id: nil, entry_id: nil, confidence: nil, reasons: [])

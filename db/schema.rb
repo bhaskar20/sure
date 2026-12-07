@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_05_005000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_06_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -1470,6 +1470,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_005000) do
     t.string "notes_col_label"
     t.string "number_format"
     t.string "price_col_label"
+    t.jsonb "processing_progress", default: {}, null: false
     t.string "qty_col_label"
     t.string "raw_file_str"
     t.string "read_as"

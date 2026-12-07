@@ -4,7 +4,7 @@ class Family::BayesEvaluationTest < ActiveSupport::TestCase
   include EntriesTestHelper
 
   setup do
-    @family = Family.create!(name: "Evaluation family")
+    @family = Family.create!(name: "Evaluation family", seed_default_categories: false)
     @account = @family.accounts.create!(name: "Evaluation", balance: 0, currency: "USD", accountable: Depository.new)
     @coffee = @family.categories.create!(name: "Coffee")
     @groceries = @family.categories.create!(name: "Groceries")

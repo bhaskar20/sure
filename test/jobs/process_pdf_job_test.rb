@@ -228,6 +228,87 @@ class ProcessPdfJobTest < ActiveJob::TestCase
     assert_equal %w[document_analysis bank_statement statement_gaps transaction_names], requests.map(&:schema_name)
   end
 
+  test "rows with no category get one from the family's when its AI categorization is on" do
+    attach_pdf!(@import)
+    @import.stubs(:send_next_steps_email)
+    family = @import.family
+    family.rules.destroy_all
+    family.add_classifier_rule!("auto_categorize")
+    category = family.categories.order(:name).first
+    use_ai_routes(embed: [])
+    stub_ai do |request|
+      case request.schema_name
+      when "document_analysis" then { document_type: "bank_statement", summary: "A statement", extracted_data: nil }
+      when "statement_gaps" then { account_name: nil }
+      when "transaction_names" then { names: [ { id: 0, name: "Coffee Shop" } ] }
+      when "auto_categorize_personal_finance_transactions"
+        ids = request.schema.deep_stringify_keys.dig("properties", "categorizations", "items", "properties", "transaction_id", "enum")
+        { categorizations: ids.map { { transaction_id: _1, category_name: category.name } } }
+      else
+        { bank_name: "Bank", account_holder: nil, account_number: nil, currency: "USD", opening_balance: 100.0, closing_balance: 90.0,
+          statement_period: { start_date: "2024-01-01", end_date: "2024-01-31" },
+          transactions: [ { date: "2024-01-05", description: "Coffee Shop", amount: -10.0, reference: nil, category: nil } ] }
+      end
+    end
+
+    ProcessPdfJob.perform_now(@import)
+
+    @import.reload
+    assert_equal [ category.name ], @import.rows.pluck(:category)
+    assert_includes @import.processing_progress["stages"].keys, "categorizing"
+  end
+
+  test "lines the rules left open get a question from the model, and the import is otherwise unchanged" do
+    attach_pdf!(@import)
+    @import.stubs(:send_next_steps_email)
+    @import.update_columns(account_id: accounts(:depository).id)
+    @import.family.users.each { _1.update!(preferences: _1.preferences.merge("preview_features_enabled" => true)) }
+    use_ai_routes(embed: [])
+    stub_ai do |request|
+      case request.schema_name
+      when "document_analysis" then { document_type: "bank_statement", summary: "A statement", extracted_data: nil }
+      when "statement_gaps" then { account_name: nil }
+      when "transaction_names" then { names: [ { id: 0, name: "PayLah! top-up" } ] }
+      when "statement_line_reviews" then { reviews: request.input.lines.map { { id: _1.split("\t").first.to_i, verdict: "unsure", question: "Whose wallet?" } } }
+      else
+        { bank_name: "Bank", account_holder: nil, account_number: nil, currency: "USD", opening_balance: 100.0, closing_balance: 0.0,
+          statement_period: { start_date: "2024-01-01", end_date: "2024-01-31" },
+          transactions: [ { date: "2024-01-05", description: "TRANSFER TO SELF", amount: -100.0, reference: nil, category: nil } ] }
+      end
+    end
+
+    ProcessPdfJob.perform_now(@import)
+
+    row = @import.reload.rows.first
+    assert_equal "Whose wallet?", row.counterparty_question
+    assert_equal "internal_untracked", row.counterparty_class
+  end
+
+  test "records each stage of a statement reading, ending done" do
+    attach_pdf!(@import)
+    @import.stubs(:send_next_steps_email)
+    use_ai_routes(embed: [])
+    stub_ai(:extract_pdf) do |request|
+      case request.schema_name
+      when "document_analysis" then { document_type: "bank_statement", summary: "A statement", extracted_data: nil }
+      when "statement_gaps" then { account_name: nil }
+      when "transaction_names" then { names: [ { id: 0, name: "Coffee Shop" } ] }
+      else
+        { bank_name: "Bank", account_holder: nil, account_number: nil, currency: "USD", opening_balance: 100.0, closing_balance: 90.0,
+          statement_period: { start_date: "2024-01-01", end_date: "2024-01-31" },
+          transactions: [ { date: "2024-01-05", description: "Coffee Shop", amount: -10.0, reference: nil, category: nil } ] }
+      end
+    end
+
+    ProcessPdfJob.perform_now(@import)
+
+    progress = @import.reload.processing_progress
+    assert_equal "done", progress["stage"]
+    assert_operator progress["page_count"], :>, 0
+    assert_equal %w[extracting matching queued reading], progress["stages"].keys.sort
+    assert progress["stages"].values.all? { _1["seconds"].is_a?(Numeric) }, "every stage has a duration"
+  end
+
   test "skips already failed import" do
     attach_pdf!(@import)
     @import.update!(status: :failed)

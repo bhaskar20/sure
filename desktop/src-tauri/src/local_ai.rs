@@ -355,7 +355,10 @@ impl LocalAi {
             ("OPENAI_MODEL", MODEL_ALIAS.to_string()),
             ("OPENAI_SUPPORTS_PDF_PROCESSING", "false".to_string()),
             ("LLM_CONTEXT_WINDOW", self.effective_context().to_string()),
-            ("OPENAI_REQUEST_TIMEOUT", "300".to_string()),
+            // A small model on CPU writes ~16 tokens a second, so one extraction request
+            // (a few thousand tokens of rows) needs minutes; statements are sent in short
+            // units (Ai::PdfReading::EXTRACT_CHUNK_CHARS) and each gets this long.
+            ("OPENAI_REQUEST_TIMEOUT", "1200".to_string()),
             // Small models often need a retry after a tool error (such as a
             // result too large for the context) before they can answer.
             ("ASSISTANT_MAX_TOOL_CALL_ITERATIONS", "6".to_string()),
