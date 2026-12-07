@@ -273,7 +273,7 @@ class ProcessPdfJobTest < ActiveJob::TestCase
       else
         { bank_name: "Bank", account_holder: nil, account_number: nil, currency: "USD", opening_balance: 100.0, closing_balance: 0.0,
           statement_period: { start_date: "2024-01-01", end_date: "2024-01-31" },
-          transactions: [ { date: "2024-01-05", description: "TRF TOP-UP TO PAYLAH!", amount: -100.0, reference: nil, category: nil } ] }
+          transactions: [ { date: "2024-01-05", description: "TRANSFER TO SELF", amount: -100.0, reference: nil, category: nil } ] }
       end
     end
 
