@@ -7,6 +7,7 @@ RSpec.describe 'API V1 Transactions', type: :request do
 
   let(:family) do
     Family.create!(
+      seed_default_categories: false,
       name: 'API Family',
       currency: 'USD',
       locale: 'en',
