@@ -34,6 +34,7 @@ require Rails.root.join("test/support/ai_test_helper").to_s
 require Rails.root.join("test/support/ai_legacy_setups").to_s
 require Rails.root.join("test/support/ai_test_generation").to_s
 require Rails.root.join("test/support/ai_e2e_helper").to_s
+require Rails.root.join("test/support/slow_test_watchdog").to_s
 
 VCR.configure do |config|
   config.cassette_library_dir = "test/vcr_cassettes"
@@ -99,6 +100,7 @@ module ActiveSupport
     Ai::Sequencer.ask_servers = false
     setup { Ai::Sequencer.forget_gates }
 
+    include SlowTestWatchdog
     include SqlQueryCapture
     include AiTestHelper
 
