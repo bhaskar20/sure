@@ -5,6 +5,7 @@ require 'swagger_helper'
 RSpec.describe 'API V1 Budget Categories', type: :request do
   let(:family) do
     Family.create!(
+      seed_default_categories: false,
       name: 'API Family',
       currency: 'USD',
       locale: 'en',

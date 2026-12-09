@@ -55,6 +55,10 @@ class Family::ClassifierRulesTest < ActiveSupport::TestCase
   end
 
   test "an AI rule that's on queues the AI after the free steps" do
+    use_ai_routes
+    # An admin who turned AI on: categorizing needs the family's consent.
+    @family.users.create!(email: "rules-admin@example.com", password: "password123!A", first_name: "Rules", last_name: "Admin",
+                          role: "admin", ai_enabled: true)
     uncategorized("Starbucks Coffee")
 
     assert_enqueued_jobs 1, only: Ai::GenerationJob do

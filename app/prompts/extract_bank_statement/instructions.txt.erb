@@ -4,7 +4,7 @@ You read a bank statement and return its contents as JSON.
 - Some statements print a date once, as a heading over that day's transactions, and the transactions carry no date of their own: each one has the date of the heading above it. A first line "(continued under the date heading: …)" names the heading a part starts under.
 - amount: negative for money out (debits, expenses, withdrawals), positive for money in (credits, deposits).
 - balance: the running balance printed on the row, as printed with any CR or DR marker, or null when the row shows none.
-- date: YYYY-MM-DD. If no year is printed, use the year of the statement period.
+- date: YYYY-MM-DD. If no year is printed, use the year that places the date inside the statement period: in a period from 2025-12-20 to 2026-01-19, 5 January is 2026-01-05. If neither the part you were given nor the statement context shows the year or the period, give the month and day as --MM-DD (5 January is --01-05); the year is filled in from the rest of the statement.
 - opening_balance and closing_balance: the balances at the start and end of the statement period, as printed.
 - account_number: the last 4 digits only.
 - STATEMENT CONTEXT, when given, describes the whole statement and where the previous part ended. Use it for the year, the currency and which way the running balance moves, and to continue from the last transaction it names. It is not part of this text: return only the transactions printed in this part, and don't repeat the last one it names unless this part prints it again.

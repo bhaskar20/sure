@@ -145,7 +145,12 @@ jobs:
 
     steps:
       - name: Install packages
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y curl libvips postgresql-client libpq-dev
+        run: |
+          # The runner's default EC2 Ubuntu mirror can stall for many seconds per
+          # package; list mirrors that answer promptly so apt doesn't eat the job.
+          printf 'http://azure.archive.ubuntu.com/ubuntu/\nhttp://archive.ubuntu.com/ubuntu/\n' | sudo tee /etc/apt/apt-mirrors.txt
+          sudo apt-get -o Acquire::http::Timeout=10 -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::http::Timeout=10 -o Acquire::Retries=3 install --no-install-recommends -y curl libvips postgresql-client libpq-dev
 
       - name: Checkout code
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
@@ -258,7 +263,12 @@ jobs:
 
     steps:
       - name: Install packages
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y curl libvips postgresql-client libpq-dev
+        run: |
+          # The runner's default EC2 Ubuntu mirror can stall for many seconds per
+          # package; list mirrors that answer promptly so apt doesn't eat the job.
+          printf 'http://azure.archive.ubuntu.com/ubuntu/\nhttp://archive.ubuntu.com/ubuntu/\n' | sudo tee /etc/apt/apt-mirrors.txt
+          sudo apt-get -o Acquire::http::Timeout=10 -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::http::Timeout=10 -o Acquire::Retries=3 install --no-install-recommends -y curl libvips postgresql-client libpq-dev
 
       - name: Checkout code
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
@@ -317,8 +327,11 @@ jobs:
     steps:
       - name: Install packages
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \
+          # The runner's default EC2 Ubuntu mirror can stall for many seconds per
+          # package; list mirrors that answer promptly so apt doesn't eat the job.
+          printf 'http://azure.archive.ubuntu.com/ubuntu/\nhttp://archive.ubuntu.com/ubuntu/\n' | sudo tee /etc/apt/apt-mirrors.txt
+          sudo apt-get -o Acquire::http::Timeout=10 -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::http::Timeout=10 -o Acquire::Retries=3 install --no-install-recommends -y \
             google-chrome-stable curl libvips postgresql-client libpq-dev
           # The runner image ships a chromedriver that lags google-chrome-stable.
           # Drop it so Selenium Manager resolves a driver matching the Chrome we
