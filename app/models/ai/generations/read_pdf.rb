@@ -1,5 +1,5 @@
 # What an uploaded PDF is and what it says: its document type, a summary and the
-# statement's key figures, from the first batch of its pages.
+# statement's key figures and which kinds of data it holds, from the first batch of its pages.
 class Ai::Generations::ReadPdf < Ai::Generation
   include Ai::PdfReading::Pages
 
@@ -12,6 +12,13 @@ class Ai::Generations::ReadPdf < Ai::Generation
     properties: {
       document_type: { type: %w[string null], enum: Import::DOCUMENT_TYPES + [ nil ] },
       summary: { type: %w[string null] },
+      # One flag per kind, not a list: an array property would read as a batched answer (Ai::Schema).
+      data_kinds: {
+        type: %w[object null],
+        properties: Import::DOCUMENT_DATA_KINDS.to_h { [ _1.to_sym, { type: %w[boolean null] } ] },
+        required: Import::DOCUMENT_DATA_KINDS,
+        additionalProperties: false
+      },
       extracted_data: {
         type: %w[object null],
         properties: {
@@ -24,7 +31,7 @@ class Ai::Generations::ReadPdf < Ai::Generation
         additionalProperties: false
       }
     },
-    required: %w[document_type summary extracted_data],
+    required: %w[document_type summary data_kinds extracted_data],
     additionalProperties: false
   }.freeze)
 

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_09_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_13_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -1461,6 +1461,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_09_100000) do
     t.string "currency_col_label"
     t.string "date_col_label"
     t.string "date_format", default: "%m/%d/%Y"
+    t.string "document_data_kinds", default: [], null: false, array: true
     t.string "document_type"
     t.string "entity_type_col_label"
     t.string "error"

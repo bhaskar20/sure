@@ -161,6 +161,15 @@ Expected areas; refine before building.
   the columns mean (no assumption that they are standard or documented); the
   rows are then filled from that mapping, with the model handling only rows
   the mapping cannot parse.
+- 2026-12-13 (owner): PDFs come first; CSV moves after the PDF phases.
+- Document types added: `retirement_statement`, `loan_statement`, `payslip`,
+  `bill`, `receipt`. Tax forms and property valuations stay
+  `financial_document`; the data kinds say what they hold.
+- Data kinds (`Import::DOCUMENT_DATA_KINDS`): transactions, holdings, trades,
+  balances, valuations, income, bills. `ReadPdf` answers one true/false flag
+  per kind rather than a list, because `Ai::Schema` reads a schema's only
+  array property as a batched answer. They are stored in
+  `imports.document_data_kinds`.
 - Build on `PdfImport#document_currency_code` (statement currency read from
   the document), from the statement currency fix.
 
@@ -168,21 +177,22 @@ Expected areas; refine before building.
 
 Each phase is one PR.
 
-1. **CSV column understanding.** A new `Ai::Generations::InferCsvColumns`
+1. **Richer PDF classification** (this PR): new document types, the data
+   kinds each document holds, stored and shown after processing, with a note
+   naming the kinds Sure does not import yet. Statement-to-transactions is
+   unchanged.
+2. **Investment and retirement statements**: holdings, trades, cash balance,
+   through `TradeImport` and holdings.
+3. **Loan, mortgage and property statements**: balances and valuations.
+4. **Payslips, bills and receipts.**
+5. **CSV column understanding.** A new `Ai::Generations::InferCsvColumns`
    reads headers plus a row sample and returns the data kind, a column→field
    map, date/number format, sign convention (single signed column, debit and
    credit columns, or a type column) and rows to skip, with confidence. It
    fills the existing CSV import configuration (`*_col_label`,
    `rows_to_skip`, `amount_type_strategy`, `date_format`, `col_sep`) so the
-   current mapping screen opens pre-filled and the user confirms or corrects
-   it. Rows the mapping cannot parse are filled by the model in batches and
-   flagged. Transactions and trades first, since both importers exist.
-2. **Richer classification for PDFs** (new document types and the data kinds
-   each contains), keeping statement-to-transactions unchanged.
-3. **Investment and retirement statements**: holdings, trades, cash balance,
-   through `TradeImport` and holdings.
-4. **Loan, mortgage and property statements**: balances and valuations.
-5. **Payslips, bills and receipts.**
+   mapping screen opens pre-filled for the user to confirm or correct. Rows
+   the mapping cannot parse are filled by the model in batches and flagged.
 6. **One review screen** with a section per data kind; scanned PDFs and OCR
    fallback.
 
@@ -217,7 +227,9 @@ None. OCR and later-phase questions do not block phase 1.
 
 - 2026-11-11: Request recorded, with a survey of the existing PDF import.
 - 2026-12-13: Claimed with the owner's approval; CSV added to scope; phased
-  plan proposed. Waiting on agreement for phase 1 scope.
+  plan proposed. Owner chose PDFs first.
+- 2026-12-13: Phase 1 built: richer classification and data kinds
+  (`db/migrate/20261213120000_add_document_data_kinds_to_imports.rb`).
 
 ## Handoff
 

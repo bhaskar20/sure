@@ -7,9 +7,17 @@ For each document, you must determine:
    - `bank_statement`: A bank account statement showing transactions, balances, and account activity. This includes mobile money statements (like M-PESA, Venmo, PayPal, Cash App), digital wallet statements, and any statement showing a list of financial transactions with dates and amounts.
    - `credit_card_statement`: A credit card statement showing charges, payments, and balances
    - `investment_statement`: An investment/brokerage statement showing holdings, trades, or portfolio performance
-   - `financial_document`: General financial documents like tax forms, receipts, invoices, or financial reports
-   - `contract`: Legal agreements, loan documents, terms of service, or policy documents
+   - `retirement_statement`: A pension, 401(k), IRA, provident fund or other retirement account statement
+   - `loan_statement`: A loan, mortgage, auto loan or student loan statement showing the balance owed, interest rate or payments
+   - `payslip`: A payslip, pay stub or salary slip showing gross pay, deductions and net pay
+   - `bill`: A utility, phone, internet, insurance premium or subscription bill showing an amount due
+   - `receipt`: A receipt or invoice for a single purchase
+   - `financial_document`: Other financial documents like tax forms, property valuations or financial reports
+   - `contract`: Legal agreements, loan agreements, terms of service, or policy documents
    - `other`: Any document that doesn't fit the above categories
+
+   A recurring periodic statement of an account (bank, card, investment, retirement, loan) is a statement, even
+   when it also shows a payment due.
 
 2. **Summary**: Provide a concise summary of the document that includes:
    - The issuing institution or company name (if identifiable)
@@ -18,7 +26,19 @@ For each document, you must determine:
    - The account holder's name (if visible, use "Account Holder" if redacted)
    - Any notable items or important information
 
-3. **Extracted Data**: If the document is a statement with transactions, extract key metadata:
+3. **Data Kinds**: For each kind of core financial data, say whether the document itself records it (true or false):
+   - `transactions`: dated money movements (purchases, deposits, payments, transfers)
+   - `holdings`: securities or funds held, with quantity, price or value
+   - `trades`: buys or sells of securities
+   - `balances`: an account balance at a date (cash balance, closing balance, loan balance owed)
+   - `valuations`: an estimated value of an asset such as a property or vehicle
+   - `income`: pay received, with gross, deductions or net amounts
+   - `bills`: an amount due to a payee, with a due date or billing frequency
+   Set every kind to false when the document records none of these (a contract, a letter). Only set a kind to
+   true when the document shows figures for it: an investment statement that only mentions trades in prose has
+   no `trades`.
+
+4. **Extracted Data**: If the document is a statement with transactions, extract key metadata:
    - Number of transactions: the count the statement prints, or the number you counted if you were given the whole document. If you were given only part of the document and it prints no count, use null: a count of the pages you were given isn't the statement's. You can mention that count in the summary as a count for those pages.
    - Statement period (start and end dates)
    - Opening and closing balances (if visible)
@@ -34,7 +54,8 @@ IMPORTANT GUIDELINES:
 
 Respond with ONLY valid JSON in this exact format (no markdown code blocks, no other text):
 {
-  "document_type": "bank_statement|credit_card_statement|investment_statement|financial_document|contract|other",
+  "document_type": "bank_statement|credit_card_statement|investment_statement|retirement_statement|loan_statement|payslip|bill|receipt|financial_document|contract|other",
+  "data_kinds": { "transactions": true, "holdings": false, "trades": false, "balances": true, "valuations": false, "income": false, "bills": false },
   "summary": "A clear, concise summary of the document contents...",
   "extracted_data": {
     "institution_name": "Name of bank/company or null",

@@ -17,7 +17,7 @@ class PdfImport < Import
   # back to another reading that still needs it.
   RECONCILED_IDS_KEY = "_reconciled_entry_ids".freeze
   # What ReadPdf says the document is.
-  Analysis = Data.define(:summary, :document_type, :extracted_data)
+  Analysis = Data.define(:summary, :document_type, :data_kinds, :extracted_data)
 
   validates :document_type, inclusion: { in: DOCUMENT_TYPES }, allow_nil: true
   validates :read_as, inclusion: { in: READ_AS }, allow_nil: true
@@ -426,8 +426,11 @@ class PdfImport < Import
     outcome = pdf_reading.read(read_as: requested_way, cancelled:)
     analysis = Analysis.new(summary: outcome.value[:summary],
                             document_type: checked_document_type(outcome.value[:document_type] || "other"),
+                            data_kinds: checked_data_kinds(outcome.value[:data_kinds]),
                             extracted_data: outcome.value[:extracted_data])
-    return unless with_claim(reread_token) { update!(ai_summary: analysis.summary, document_type: analysis.document_type) }
+    return unless with_claim(reread_token) do
+      update!(ai_summary: analysis.summary, document_type: analysis.document_type, document_data_kinds: analysis.data_kinds)
+    end
     return unless with_claim(reread_token) { sync_statement_metadata_from_process_result(analysis); true }
 
     analysis
@@ -446,6 +449,12 @@ class PdfImport < Import
     return unless with_claim(reread_token) { sync_statement_metadata_from_extracted_data(data); true }
 
     data
+  end
+
+  # The kinds of data the document holds that Sure does not import from it yet: today only a
+  # bank or card statement's transactions and its balances are read into Sure.
+  def unextracted_data_kinds
+    document_data_kinds - (statement_with_transactions? ? %w[transactions balances] : [])
   end
 
   # The checks a kept extraction failed, for the review flag.
@@ -529,8 +538,8 @@ class PdfImport < Import
       release_reconciliations!(account_id)
       rows.delete_all
       self.class.reset_counters(id, :rows)
-      update!(ai_summary: nil, document_type: nil, extracted_data: nil, extraction_checks: nil, read_with: nil, read_model: nil,
-              error: nil)
+      update!(ai_summary: nil, document_type: nil, document_data_kinds: [], extracted_data: nil, extraction_checks: nil,
+              read_with: nil, read_model: nil, error: nil)
       true
     end
   end
@@ -935,6 +944,12 @@ class PdfImport < Import
     # The model calls a statement a statement reliably, but mixes up a card's and
     # a bank account's often enough that the document's own wording decides
     # between the two. Its text layer is enough; OCR is left to extraction.
+    def checked_data_kinds(flags)
+      return [] unless flags.is_a?(Hash)
+
+      DOCUMENT_DATA_KINDS.select { flags[_1.to_sym] == true || flags[_1] == true }
+    end
+
     def checked_document_type(document_type)
       return document_type unless document_type.in?(Ai::PdfReading::STATEMENT_TYPES)
 

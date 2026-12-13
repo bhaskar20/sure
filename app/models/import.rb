@@ -50,7 +50,10 @@ class Import < ApplicationRecord
   ALLOWED_CSV_MIME_TYPES = %w[text/csv text/plain application/vnd.ms-excel application/csv].freeze
   ALLOWED_PDF_MIME_TYPES = %w[application/pdf].freeze
 
-  DOCUMENT_TYPES = %w[bank_statement credit_card_statement investment_statement financial_document contract other].freeze
+  DOCUMENT_TYPES = %w[bank_statement credit_card_statement investment_statement retirement_statement loan_statement
+                      payslip bill receipt financial_document contract other].freeze
+  # The kinds of core data a document can hold, whether or not Sure imports that kind yet.
+  DOCUMENT_DATA_KINDS = %w[transactions holdings trades balances valuations income bills].freeze
 
   TYPES = %w[TransactionImport TradeImport AccountImport MintImport ActualImport YnabImport MonarchImport CategoryImport RuleImport MerchantImport PdfImport QifImport SureImport].freeze
   # Imports that write family-wide configuration (categories, tags, rules,

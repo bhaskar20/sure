@@ -423,6 +423,33 @@ class ImportsControllerTest < ActionDispatch::IntegrationTest
     assert_select "turbo-frame[data-controller=polling]", count: 0
   end
 
+  test "a processed pdf import lists the data it found and says what Sure can't import yet" do
+    import = imports(:pdf_processed)
+    import.pdf_file.attach(io: StringIO.new(file_fixture("imports/sample_bank_statement.pdf").binread),
+                           filename: "sample_bank_statement.pdf", content_type: "application/pdf")
+    import.update!(status: :complete, document_type: "payslip", ai_summary: "March payslip",
+                   document_data_kinds: %w[income balances])
+
+    get import_url(import)
+
+    assert_response :success
+    assert_includes response.body, I18n.t("imports.pdf_import.data_kinds_label")
+    assert_includes response.body, I18n.t("imports.document_types.payslip")
+    assert_includes response.body, ERB::Util.html_escape(I18n.t("imports.pdf_import.data_kinds_not_imported", kinds: "income and balances"))
+  end
+
+  test "a processed pdf import with no core data shows no data section" do
+    import = imports(:pdf_processed)
+    import.pdf_file.attach(io: StringIO.new(file_fixture("imports/sample_bank_statement.pdf").binread),
+                           filename: "sample_bank_statement.pdf", content_type: "application/pdf")
+    import.update!(status: :complete, document_type: "contract", ai_summary: "A lease")
+
+    get import_url(import)
+
+    assert_response :success
+    assert_not_includes response.body, I18n.t("imports.pdf_import.data_kinds_label")
+  end
+
   test "a pdf import offers Stop only while processing, then shows the stopped copy" do
     import = imports(:pdf)
     import.pdf_file.attach(
