@@ -49,6 +49,28 @@ class PdfImport::ExtractionTest < ActiveSupport::TestCase
     assert_equal [ -9.0 ], result.data["transactions"].map { _1["amount"] }
   end
 
+  test "the family's currency is not passed to the model as the statement's" do
+    @family.update!(currency: "SGD")
+    @import.account_statement.update!(currency: "SGD")
+    requests = answer_enrichment(statement: statement([ [ "2026-11-02", -9.0, nil ] ]))
+
+    result = PdfImport::Extraction.new(@import).call(read_as: :pdf)
+
+    assert_nil result.data["currency"]
+    assert_not_includes requests.find { _1.schema_name == "bank_statement" }.input.to_s, "Currency: SGD"
+  end
+
+  test "the currency read from the document is passed to the model and kept" do
+    statement_record = @import.account_statement
+    statement_record.update!(sanitized_parser_output: statement_record.sanitized_parser_output.to_h.merge("extracted_currency" => "USD"))
+    requests = answer_enrichment(statement: statement([ [ "2026-11-02", -9.0, nil ] ]))
+
+    result = PdfImport::Extraction.new(@import).call(read_as: :pdf)
+
+    assert_equal "USD", result.data["currency"]
+    assert_includes requests.find { _1.schema_name == "bank_statement" }.input.to_s, "Currency: USD"
+  end
+
   test "a rules error falls back to the model" do
     DocumentFile::StatementParser.stubs(:parse).raises(ArgumentError, "unreadable")
     requests = answer_enrichment(statement: statement([ [ "2026-11-02", -9.0, nil ] ]))

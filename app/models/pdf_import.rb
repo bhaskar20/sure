@@ -687,8 +687,14 @@ class PdfImport < Import
   # The statement row defaults to the family currency at upload; the one
   # read from the document is the account's own.
   def statement_currency_code
-    self.class.iso_currency(account_statement&.sanitized_parser_output&.dig("extracted_currency")) ||
-      account_statement&.statement_currency.presence || family.currency
+    document_currency_code || account_statement&.statement_currency.presence || family.currency
+  end
+
+  # The currency read from the document itself, nil until something has read
+  # one. Unlike #statement_currency_code it never falls back to a default, so
+  # it is safe to hand to a reader as a fact about the statement.
+  def document_currency_code
+    self.class.iso_currency(account_statement&.sanitized_parser_output&.dig("extracted_currency"))
   end
 
   # "DBS Bank Credit card ••1234": what the statement is, and the digits that
@@ -739,7 +745,9 @@ class PdfImport < Import
         return
       end
 
-      currency = account&.currency || family.currency
+      # The amounts are in the statement's currency; an account in another
+      # currency converts them when it syncs.
+      currency = document_currency_code || account&.currency || statement_currency_code
       candidates = extracted_transactions.map.with_index(1) do |txn, index|
         Import::Row.new(
           import: self,
