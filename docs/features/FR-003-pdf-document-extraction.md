@@ -2,11 +2,11 @@
 
 | Field | Value |
 | --- | --- |
-| Status | In progress |
+| Status | In review |
 | Priority | P1 |
 | Owner | claude-fr-003 |
 | Branch | `feature/FR-003-pdf-document-extraction` |
-| PR | — |
+| PR | [#19](https://github.com/bhaskar20/sure/pull/19) (phase 1) |
 | Depends on | — |
 
 ## Problem
@@ -229,7 +229,7 @@ None. OCR and later-phase questions do not block phase 1.
 - 2026-12-13: Claimed with the owner's approval; CSV added to scope; phased
   plan proposed. Owner chose PDFs first.
 - 2026-12-13: Phase 1 built: richer classification and data kinds
-  (`db/migrate/20261213120000_add_document_data_kinds_to_imports.rb`).
+  (`db/migrate/20261213120000_add_document_data_kinds_to_imports.rb`), PR #19.
 
 ## Handoff
 
