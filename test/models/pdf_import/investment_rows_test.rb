@@ -1,0 +1,80 @@
+require "test_helper"
+
+# An investment statement's reading as review rows: its new trades, and position adjustments
+# where the account's holdings differ from the statement's.
+class PdfImport::InvestmentRowsTest < ActiveSupport::TestCase
+  setup do
+    @account = accounts(:investment)
+    @account.holdings.delete_all
+    @account.holdings.create!(security: securities(:aapl), date: Date.new(2024, 3, 1), qty: 10, price: 100, amount: 1000, currency: "USD")
+    @import = imports(:pdf)
+    @import.update!(document_type: "investment_statement", date_format: "%Y-%m-%d")
+  end
+
+  test "lists the statement's trades and no adjustments before an account is chosen" do
+    read(holdings: [ holding("AAPL", 15) ], trades: [ trade("2024-03-10", "buy", "AAPL", 2), trade("2024-03-15", "dividend", "AAPL", nil, amount: 12.5) ])
+
+    rows = PdfImport::InvestmentRows.new(@import).attributes
+
+    assert_equal %w[trade trade], rows.map { _1[:resource_type] }
+    assert_equal %w[Buy Dividend], rows.map { _1[:entity_type] }
+    assert_equal [ 2, 0 ], rows.map { _1[:qty].to_d }
+    assert_equal "12.5", rows.last[:amount]
+    assert_equal [ 1, 2 ], rows.map { _1[:source_row_number] }
+  end
+
+  test "adds an adjustment for the difference the trades don't explain, at the statement price" do
+    @import.update!(account: @account)
+    read(holdings: [ holding("AAPL", 15, price: 120) ], trades: [ trade("2024-03-10", "buy", "AAPL", 2) ])
+
+    adjustment = PdfImport::InvestmentRows.new(@import).attributes.find { _1[:resource_type] == PdfImport::InvestmentRows::ADJUSTMENT }
+
+    assert_equal "Buy", adjustment[:entity_type]
+    assert_equal 3, adjustment[:qty].to_d, "10 held + 2 bought, 15 on the statement"
+    assert_equal 120, adjustment[:price].to_d
+    assert_equal "2024-03-31", adjustment[:date]
+    assert_match "AAPL", adjustment[:name]
+  end
+
+  test "a position the account holds too many units of gets a sell adjustment" do
+    @import.update!(account: @account)
+    read(holdings: [ holding("AAPL", 7) ], trades: [])
+
+    adjustment = PdfImport::InvestmentRows.new(@import).attributes.sole
+
+    assert_equal "Sell", adjustment[:entity_type]
+    assert_equal 3, adjustment[:qty].to_d
+  end
+
+  test "a position that already matches needs no adjustment, and a position with no ticker is left out" do
+    @import.update!(account: @account)
+    read(holdings: [ holding("AAPL", 10), holding(nil, 4) ], trades: [])
+
+    assert_empty PdfImport::InvestmentRows.new(@import).attributes
+  end
+
+  test "a trade the account already has is not listed again" do
+    @import.update!(account: @account)
+    entry = @account.entries.create!(date: Date.new(2024, 3, 10), name: "Buy AAPL", amount: 200, currency: "USD",
+                                     entryable: Trade.new(security: securities(:aapl), qty: 2, price: 100, currency: "USD"))
+    read(holdings: [], trades: [ trade("2024-03-10", "buy", "AAPL", 2) ])
+
+    assert entry.persisted?
+    assert_empty PdfImport::InvestmentRows.new(@import).attributes
+  end
+
+  private
+    def read(holdings:, trades:)
+      @import.update!(extracted_data: { "investment" => { "currency" => "USD", "statement_date" => "2024-03-31", "total_value" => 5000,
+                                                          "holdings" => holdings, "trades" => trades } })
+    end
+
+    def holding(ticker, quantity, price: 100)
+      { "name" => ticker || "Unlisted fund", "ticker" => ticker, "quantity" => quantity, "price" => price, "market_value" => quantity * price }
+    end
+
+    def trade(date, type, ticker, quantity, amount: nil)
+      { "date" => date, "type" => type, "name" => ticker, "ticker" => ticker, "quantity" => quantity, "price" => 100,
+        "amount" => amount || quantity * 100 }
+    end
+end

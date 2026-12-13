@@ -15,7 +15,7 @@
 
       <div class="text-center space-y-2">
         <h1 class="font-medium text-primary text-center text-3xl"><%= t("imports.pdf_import.ready_for_review_title") %></h1>
-        <p class="text-sm text-secondary"><%= t("imports.pdf_import.ready_for_review_description", count: import.rows_count) %></p>
+        <p class="text-sm text-secondary"><%= t(import.investment_document? ? "imports.pdf_import.investment.ready_for_review_description" : "imports.pdf_import.ready_for_review_description", count: import.rows_count) %></p>
       </div>
 
       <%= render "imports/pdf_review_flag", import: %>
@@ -40,6 +40,23 @@
           </p>
         </div>
 
+        <% if import.investment_document? %>
+          <div class="space-y-2">
+            <h2 class="font-medium text-primary"><%= t("imports.pdf_import.investment.rows_label") %></h2>
+            <div class="text-sm text-secondary px-3 py-2 bg-container-inset rounded-lg space-y-1">
+              <p><%= t("imports.pdf_import.investment.rows_count", count: import.rows_count) %></p>
+              <% if (adjustments = import.investment_adjustment_count).positive? %>
+                <p class="text-xs text-subdued"><%= t("imports.pdf_import.investment.adjustments_note", count: adjustments) %></p>
+              <% end %>
+              <% if (value = import.investment_statement_value) %>
+                <p class="text-xs text-subdued"><%= t("imports.pdf_import.investment.statement_value", date: l(value[:date], format: :long), value: format_money(value[:money])) %></p>
+              <% end %>
+              <% if import.account.nil? %>
+                <p class="text-xs text-subdued"><%= t("imports.pdf_import.investment.select_account_for_adjustments") %></p>
+              <% end %>
+            </div>
+          </div>
+        <% else %>
         <div class="space-y-2">
           <h2 class="font-medium text-primary"><%= t("imports.pdf_import.transactions_extracted") %></h2>
           <p class="text-sm text-secondary px-3 py-2 bg-container-inset rounded-lg">
@@ -54,6 +71,7 @@
             <% end %>
           </p>
         </div>
+        <% end %>
 
         <% counterparty = counterparty_column?(import) ? import.counterparty_summary(Current.user) : nil %>
         <% if counterparty && counterparty[:classified].positive? %>
@@ -122,7 +140,7 @@
       <div class="space-y-2 flex flex-col">
         <% if import.publishable? %>
           <%= render DS::Button.new(
-                text: t("imports.pdf_import.publish_transactions", count: import.rows_count),
+                text: t(import.investment_document? ? "imports.pdf_import.investment.publish" : "imports.pdf_import.publish_transactions", count: import.rows_count),
                 href: publish_import_path(import),
                 method: :post,
                 variant: :primary,
@@ -131,9 +149,9 @@
                                             body: t("imports.pdf_import.review_flag.confirm_body"),
                                             btn_text: t("imports.pdf_import.review_flag.confirm_button")) if import.extraction_flagged?)
               ) %>
-          <%= render DS::Link.new(text: t("imports.pdf_import.review_transactions"), href: import_clean_path(import), variant: "secondary", full_width: true) %>
+          <%= render DS::Link.new(text: t(import.investment_document? ? "imports.pdf_import.investment.review" : "imports.pdf_import.review_transactions"), href: import_clean_path(import), variant: "secondary", full_width: true) %>
         <% elsif import.account.present? %>
-          <%= render DS::Link.new(text: t("imports.pdf_import.review_transactions"), href: import_clean_path(import), variant: "primary", full_width: true) %>
+          <%= render DS::Link.new(text: t(import.investment_document? ? "imports.pdf_import.investment.review" : "imports.pdf_import.review_transactions"), href: import_clean_path(import), variant: "primary", full_width: true) %>
         <% else %>
           <p class="text-center text-sm text-secondary"><%= t("imports.pdf_import.select_account_to_continue") %></p>
         <% end %>

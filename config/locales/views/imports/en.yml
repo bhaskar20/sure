@@ -797,6 +797,24 @@ en:
         one: "Publish %{count} Transaction"
         other: "Publish %{count} Transactions"
       review_transactions: Review Transactions
+      investment:
+        adjustment_name: "Position adjustment: %{name}"
+        ready_for_review_description:
+          one: "%{count} trade or position change from your statement isn't in this account yet. Review and publish it to add it."
+          other: "%{count} trades and position changes from your statement aren't in this account yet. Review and publish them to add them."
+        rows_label: Trades and position changes
+        rows_count:
+          one: "%{count} to import"
+          other: "%{count} to import"
+        adjustments_note:
+          one: "%{count} is a position adjustment, so the holding matches the statement."
+          other: "%{count} are position adjustments, so the holdings match the statement."
+        statement_value: "Statement value on %{date}: %{value}. Publishing sets the account balance to it."
+        select_account_for_adjustments: Choose the account to compare holdings and add position adjustments.
+        publish:
+          one: "Publish %{count} Row"
+          other: "Publish %{count} Rows"
+        review: Review Trades
       view_summary: View import summary
       already_recorded_note:
         one: "%{count} was already in this account and was matched to the statement."

@@ -228,6 +228,32 @@ class ProcessPdfJobTest < ActiveJob::TestCase
     assert_equal %w[document_analysis bank_statement statement_gaps transaction_names], requests.map(&:schema_name)
   end
 
+  test "reads an investment statement into trades for review" do
+    attach_pdf!(@import)
+    @import.stubs(:send_next_steps_email)
+    use_ai_routes(embed: [])
+    requests = stub_ai(:extract_pdf) do |request|
+      case request.schema_name
+      when "document_analysis"
+        { document_type: "investment_statement", summary: "A brokerage statement",
+          data_kinds: { holdings: true, trades: true, balances: true }, extracted_data: nil }
+      else
+        { institution_name: "Broker", account_name: nil, account_number: nil, currency: "USD", statement_date: "2024-03-31",
+          total_value: 5000.0, cash_balance: 100.0, holdings: [],
+          trades: [ { date: "2024-03-04", type: "buy", name: "Apple", ticker: "AAPL", isin: nil, quantity: 2, price: 100.0, amount: 200.0, page: 1 } ] }
+      end
+    end
+
+    ProcessPdfJob.perform_now(@import)
+
+    @import.reload
+    assert_equal "pending", @import.status
+    assert_equal "investment_statement", @import.document_type
+    assert_equal "2024-03-31", @import.extracted_investment["statement_date"]
+    assert_equal [ "AAPL" ], @import.rows.map(&:ticker)
+    assert_equal %w[document_analysis investment_statement], requests.map(&:schema_name)
+  end
+
   test "rows with no category get one from the family's when its AI categorization is on" do
     attach_pdf!(@import)
     @import.stubs(:send_next_steps_email)
