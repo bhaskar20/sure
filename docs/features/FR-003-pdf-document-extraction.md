@@ -1,11 +1,11 @@
-# FR-003: Extract any supported data from an uploaded PDF
+# FR-003: Extract any supported data from an uploaded PDF or CSV
 
 | Field | Value |
 | --- | --- |
-| Status | Proposed |
+| Status | In progress |
 | Priority | P1 |
-| Owner | — |
-| Branch | — |
+| Owner | claude-fr-003 |
+| Branch | `feature/FR-003-pdf-document-extraction` |
 | PR | — |
 | Depends on | — |
 
@@ -56,12 +56,23 @@ type the balances, holdings, trades or bills into Sure by hand.
 - It works with every configured LLM provider, including the local model in
   Sure Desktop, falling back to text extraction where a model cannot read
   PDFs or images directly.
+- **CSV files use the same flow.** CSV exports have no standard layout:
+  headers may be missing, cryptic or in another language, there may be
+  preamble or summary lines, amounts may be split into debit/credit columns,
+  and dates and numbers use local formats. Sure handles a CSV in two steps:
+  1. **Understand the columns.** From the headers and a sample of rows, work
+     out what the file holds (transactions, trades, holdings, balances) and
+     map each column to a field, with the date format, number format, sign
+     convention and rows to skip. The user can correct the mapping.
+  2. **Fill the rows.** Apply the mapping to every row deterministically.
+     Rows the mapping cannot parse are sent to the model in small batches to
+     fill in, and are flagged for review.
 - Failures and partial extractions are logged with `DebugLogEntry.capture`,
   with the document type and provider, so support can see what went wrong.
 
 ## Out of scope
 
-- File types other than PDF (images, spreadsheets, email); a later feature can
+- File types other than PDF and CSV (images, XLSX, email); a later feature can
   reuse the pipeline.
 - Automatic publishing without review.
 - Fetching documents automatically from email or bank portals.
@@ -136,6 +147,9 @@ Expected areas; refine before building.
   `app/models/provider/openai/bank_statement_extractor.rb`, and new extractors
   beside it; the Anthropic provider's equivalents.
 - `app/models/account_statement/` (matching, metadata), `app/models/pdf/`.
+- CSV: `app/models/import.rb` (`*_col_label`, `rows_to_skip`,
+  `amount_type_strategy`, `generate_rows_from_csv`), `app/models/import/`,
+  and a new `Ai::Generations::*` for column inference.
 - Import review views and controllers under `app/views/imports/` and
   `app/controllers/import/`.
 - Test fixtures: sample PDFs for each document type, with no real personal
@@ -143,7 +157,34 @@ Expected areas; refine before building.
 
 ## Decisions
 
-None yet.
+- 2026-12-13 (owner): CSV files are in scope. The model first infers what
+  the columns mean (no assumption that they are standard or documented); the
+  rows are then filled from that mapping, with the model handling only rows
+  the mapping cannot parse.
+- Build on `PdfImport#document_currency_code` (statement currency read from
+  the document), from the statement currency fix.
+
+## Proposed phases
+
+Each phase is one PR.
+
+1. **CSV column understanding.** A new `Ai::Generations::InferCsvColumns`
+   reads headers plus a row sample and returns the data kind, a column→field
+   map, date/number format, sign convention (single signed column, debit and
+   credit columns, or a type column) and rows to skip, with confidence. It
+   fills the existing CSV import configuration (`*_col_label`,
+   `rows_to_skip`, `amount_type_strategy`, `date_format`, `col_sep`) so the
+   current mapping screen opens pre-filled and the user confirms or corrects
+   it. Rows the mapping cannot parse are filled by the model in batches and
+   flagged. Transactions and trades first, since both importers exist.
+2. **Richer classification for PDFs** (new document types and the data kinds
+   each contains), keeping statement-to-transactions unchanged.
+3. **Investment and retirement statements**: holdings, trades, cash balance,
+   through `TradeImport` and holdings.
+4. **Loan, mortgage and property statements**: balances and valuations.
+5. **Payslips, bills and receipts.**
+6. **One review screen** with a section per data kind; scanned PDFs and OCR
+   fallback.
 
 ## Open questions
 
@@ -161,15 +202,22 @@ None yet.
 - **Large documents:** a page limit, or chunked extraction for long annual
   statements?
 - **Batch upload:** several PDFs at once in the first version?
+- **CSV entry point:** detect CSVs in the existing CSV import (pre-fill its
+  mapping, suggested for phase 1), or route them through the PDF upload page?
+- **CSV row fallback:** cap how many unparseable rows go to the model per
+  file (cost on large files)?
+- **Sample sent to the model:** headers plus the first ~20 rows; is sending
+  that sample to a hosted provider acceptable, as with PDFs today?
 
 ## Blockers
 
-Waiting on answers to the open questions about scope and OCR before moving to
-`Ready`.
+None. OCR and later-phase questions do not block phase 1.
 
 ## Progress
 
 - 2026-11-11: Request recorded, with a survey of the existing PDF import.
+- 2026-12-13: Claimed with the owner's approval; CSV added to scope; phased
+  plan proposed. Waiting on agreement for phase 1 scope.
 
 ## Handoff
 
