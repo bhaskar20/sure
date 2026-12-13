@@ -70,7 +70,7 @@ class PdfImport::Extraction
       statement = pdf_import.account_statement
       start_on, end_on = statement&.period_start_on, statement&.period_end_on
       { summary: pdf_import.ai_summary.to_s.truncate(400), institution: pdf_import.statement_institution,
-        currency: (pdf_import.statement_currency_code if statement), account_last4: pdf_import.statement_last4,
+        currency: pdf_import.document_currency_code, account_last4: pdf_import.statement_last4,
         period: ({ start_date: start_on.iso8601, end_date: end_on.iso8601 } if start_on && end_on) }.compact_blank
     end
 
