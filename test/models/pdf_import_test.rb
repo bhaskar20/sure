@@ -177,6 +177,56 @@ class PdfImportTest < ActiveSupport::TestCase
     assert_equal %w[income], @import.unextracted_data_kinds
   end
 
+  test "a loan statement becomes one balance row, and publishing sets the balance and fills missing loan terms" do
+    account = accounts(:loan)
+    account.accountable.update!(interest_rate: nil, rate_type: nil, subtype: nil)
+    import = balance_import(account, "loan_statement", "balance" => 245_000, "interest_rate" => 6.25, "rate_type" => "variable",
+                                                       "loan_type" => "mortgage", "original_amount" => 300_000)
+
+    assert_equal 1, import.rows_count
+    row = import.rows.sole
+    assert_equal [ "2024-03-31", "245000.0" ], [ row.date, row.amount ]
+    assert import.publishable?
+
+    import.import!
+
+    valuation = account.entries.valuations.find_by(date: Date.new(2024, 3, 31))
+    assert_equal 245_000, valuation.amount
+    assert_equal import.id, valuation.import_id
+    loan = account.accountable.reload
+    assert_equal [ 6.25, "variable", "mortgage", 300_000 ], [ loan.interest_rate.to_f, loan.rate_type, loan.subtype, loan.initial_balance.to_i ]
+
+    import.revert
+
+    assert_not Entry.exists?(id: valuation.id)
+  end
+
+  test "a loan's own terms are kept when the statement prints others" do
+    account = accounts(:loan)
+    import = balance_import(account, "loan_statement", "balance" => 245_000, "interest_rate" => 9.0)
+
+    import.import!
+
+    assert_equal 3.5, account.accountable.reload.interest_rate.to_f
+  end
+
+  test "a property valuation on a day the account already has a value gives no row" do
+    account = accounts(:property)
+    account.entries.create!(date: Date.new(2024, 3, 31), name: "Valuation", amount: 540_000, currency: "USD",
+                            entryable: Valuation.new(kind: "reconciliation"))
+
+    import = balance_import(account, "property_valuation", "balance" => 560_000)
+
+    assert_equal 0, import.rows_count
+  end
+
+  test "a loan statement's balance counts as imported" do
+    @import.document_type = "loan_statement"
+    @import.document_data_kinds = %w[balances bills]
+
+    assert_equal %w[bills], @import.unextracted_data_kinds
+  end
+
   test "a reading the model answered without data kinds stores none" do
     use_ai_routes(extract_pdf: %w[gpu/qwen3-8b])
     import = PdfImport.create_from_statement!(statement: create_pdf_statement)
@@ -873,6 +923,14 @@ class PdfImportTest < ActiveSupport::TestCase
   end
 
   private
+    def balance_import(account, document_type, data)
+      import = imports(:pdf)
+      import.update!(document_type:, date_format: "%Y-%m-%d", account:,
+                     extracted_data: { "balance" => { "currency" => "USD", "statement_date" => "2024-03-31" }.merge(data) })
+      import.generate_rows_from_extracted_data
+      import.reload
+    end
+
 
     def statement_import(document_type:, last4:, institution: nil)
       statement = create_pdf_statement(account: nil)

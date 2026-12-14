@@ -185,6 +185,16 @@ Expected areas; refine before building.
   yet: securities are resolved by ticker, as in `TradeImport`.
 - Trades already in the account (same date, ticker and quantity; for cash
   activity, same date and amount) are left out of the review.
+- Phase 3 adds a `property_valuation` document type (appraisals, tax
+  assessments, home value estimates), suggested for Property accounts; loan
+  statements suggest Loan accounts.
+- A loan statement's balance owed, or a property document's value, becomes
+  one editable row dated the statement date, and publishing records it as a
+  reconciliation valuation belonging to the import. A day the account already
+  has a valuation for gives no row, so an existing value is never replaced by
+  an import that can't restore it.
+- A loan statement's interest rate, rate type, loan type and original amount
+  fill the loan's own fields only where they are blank and not locked.
 - Build on `PdfImport#document_currency_code` (statement currency read from
   the document), from the statement currency fix.
 
@@ -201,7 +211,9 @@ Each phase is one PR.
    page; `PdfImport::InvestmentRows` builds trade and adjustment rows; the
    PDF review and the rows editor show them; publishing writes trades and the
    valuation inside the import, so reverting removes them.
-3. **Loan, mortgage and property statements**: balances and valuations.
+3. **Loan, mortgage and property statements** (PR 3): balances and
+   valuations through `Ai::Generations::ExtractBalanceStatement`, with loan
+   terms filling blank loan fields.
 4. **Payslips, bills and receipts.**
 5. **CSV column understanding.** A new `Ai::Generations::InferCsvColumns`
    reads headers plus a row sample and returns the data kind, a column→field
@@ -254,6 +266,10 @@ None. OCR and later-phase questions do not block phase 1.
 - 2026-12-13: Phase 2 built on `feature/FR-003-phase-2-investment-statements`
   (stacked on phase 1): investment and retirement statements produce trades,
   position adjustments and the statement value for review and publish.
+- 2026-12-14: Phase 2 merged with `main` after phase 1 was squash-merged.
+  Phase 3 built on `feature/FR-003-phase-3-balance-statements` (stacked on
+  phase 2): loan statements and property valuations produce a balance for
+  review and publish.
 
 ## Handoff
 

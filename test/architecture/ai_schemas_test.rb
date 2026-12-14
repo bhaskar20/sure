@@ -12,6 +12,7 @@ class AiSchemasTest < ActiveSupport::TestCase
     Ai::Generations::ReadPdf => -> { new(units: [], file: DocumentFile.new(""), family: nil) },
     Ai::Generations::ExtractBankStatement => -> { new(units: [], file: DocumentFile.new(""), family: nil) },
     Ai::Generations::ExtractInvestmentStatement => -> { new(units: [], file: DocumentFile.new(""), family: nil) },
+    Ai::Generations::ExtractBalanceStatement => -> { new(units: [], file: DocumentFile.new(""), family: nil) },
     Ai::Generations::ExtractStatementOverview => -> { new(units: [], file: DocumentFile.new(""), family: nil) },
     Ai::Generations::FillStatementGaps => -> { new(fields: Ai::Generations::FillStatementGaps::FIELDS, text: "", known: {}, liability: false, family: nil) },
     Ai::Generations::ReviewStatementLines => -> { new(lines: [ { id: 1, text: "TRF TOP-UP" } ], family: nil) },

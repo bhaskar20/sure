@@ -188,6 +188,7 @@ class PdfImport < Import
   def import!
     raise "Account required for PDF import" unless account.present?
     return import_investment! if investment_document?
+    return import_balance! if balance_document?
 
     transaction do
       # Two statements of the family's accounts published at the same time
@@ -375,7 +376,7 @@ class PdfImport < Import
       # Matching is per-account, so anything reconciled against the old account
       # is no longer evidence-backed, and the rows have to be judged again.
       release_reconciliations!(previous_account_id)
-      if has_extracted_transactions? || extracted_investment.present?
+      if has_extracted_transactions? || extracted_investment.present? || extracted_balance.present?
         generate_rows_from_extracted_data
         sync_mappings
         refresh_status_after_regeneration!
@@ -458,6 +459,7 @@ class PdfImport < Import
   def unextracted_data_kinds
     imported = if statement_with_transactions? then %w[transactions balances]
     elsif investment_document? then %w[holdings trades balances]
+    elsif balance_document? then %w[balances valuations]
     else []
     end
     document_data_kinds - imported
@@ -492,9 +494,27 @@ class PdfImport < Import
     nil
   end
 
-  # A document whose rows Sure can publish: a statement's transactions, or an
-  # investment statement's trades and position adjustments.
-  def importable_document? = statement_with_transactions? || investment_document?
+  # A loan statement's balance owed and terms, or a property valuation's value
+  # (Ai::Generations::ExtractBalanceStatement).
+  def extract_balance(reread_token: nil, cancelled: nil)
+    return unless balance_document?
+
+    outcome = pdf_reading.answer(Ai::Generations::ExtractBalanceStatement, cancelled:)
+    data = { "balance" => outcome.value.deep_stringify_keys }
+    return unless with_claim(reread_token) { update!(extracted_data: data, **reading_attributes(outcome, tuned_model: pdf_reading.model&.name)) }
+
+    data
+  end
+
+  def balance_document? = document_type.in?(BALANCE_DOCUMENT_TYPES)
+
+  def extracted_balance
+    extracted_data.is_a?(Hash) ? extracted_data["balance"].presence || {} : {}
+  end
+
+  # A document whose rows Sure can publish: a statement's transactions, an investment statement's
+  # trades and position adjustments, or a loan or property document's balance.
+  def importable_document? = statement_with_transactions? || investment_document? || balance_document?
 
   # The checks a kept extraction failed, for the review flag.
   def failed_checks
@@ -592,8 +612,12 @@ class PdfImport < Import
 
   # The account type a statement of this document type belongs to.
   STATEMENT_ACCOUNT_TYPES = { "bank_statement" => "Depository", "credit_card_statement" => "CreditCard",
-                              "investment_statement" => "Investment", "retirement_statement" => "Investment" }.freeze
+                              "investment_statement" => "Investment", "retirement_statement" => "Investment",
+                              "loan_statement" => "Loan", "property_valuation" => "Property" }.freeze
   INVESTMENT_DOCUMENT_TYPES = %w[investment_statement retirement_statement].freeze
+  # Documents that state one balance or value: a loan's balance owed, a property's valuation.
+  BALANCE_DOCUMENT_TYPES = %w[loan_statement property_valuation].freeze
+  VALUATION_ROW = "valuation"
 
   AccountSuggestion = Data.define(:account, :last4)
 
@@ -783,6 +807,7 @@ class PdfImport < Import
 
   def generate_rows_from_extracted_data
     return generate_investment_rows if investment_document?
+    return generate_balance_rows if balance_document?
 
     transaction do
       # insert_all! below bypasses ActiveRecord, so the `rows` association is
@@ -943,7 +968,10 @@ class PdfImport < Import
   end
 
   def column_keys
-    investment_document? ? %i[date entity_type ticker qty price amount name] : %i[date amount name category notes]
+    if investment_document? then %i[date entity_type ticker qty price amount name]
+    elsif balance_document? then %i[date amount name]
+    else %i[date amount name category notes]
+    end
   end
 
   def requires_csv_workflow?
@@ -1043,18 +1071,73 @@ class PdfImport < Import
     # account already had that day is left alone: it isn't this import's to revert.
     def record_statement_value!
       value = extracted_investment["total_value"]
-      date = begin
-        Date.iso8601(extracted_investment["statement_date"].to_s)
-      rescue ArgumentError
-        nil
+      date = iso_date(extracted_investment["statement_date"])
+      record_valuation!(value.to_d, date) if value.present? && date
+    end
+
+    # The document's balance or value as one row for review, unless the account already has a
+    # valuation that day.
+    def generate_balance_rows
+      transaction do
+        rows.reload.destroy_all
+        balance = extracted_balance["balance"]
+        date = iso_date(extracted_balance["statement_date"])
+        attributes = []
+        if balance.present? && date && !account&.entries&.valuations&.exists?(date:)
+          attributes << { import_id: id, source_row_number: 1, resource_type: VALUATION_ROW, date: date.strftime(date_format),
+                          amount: balance.to_d.abs.to_s, currency: account&.currency || balance_currency,
+                          name: I18n.t("imports.pdf_import.balance.row_name.#{document_type}") }
+        end
+        Import::Row.insert_all!(attributes) if attributes.any?
+        rows.reset
+        update_column(:rows_count, attributes.size)
       end
-      return unless value.present? && date
+    end
+
+    def balance_currency = self.class.iso_currency(extracted_balance["currency"]) || family.currency
+
+    # Each row becomes the account's balance on its date, and a loan's printed terms fill the
+    # loan's own where it has none.
+    def import_balance!
+      transaction do
+        lock_accounts!([])
+        rows.each { |row| record_valuation!(row.amount.to_d.abs, Date.strptime(row.date, date_format)) }
+        apply_loan_terms!
+        update!(status: :complete, error: nil)
+      end
+    end
+
+    LOAN_TERMS = { "interest_rate" => :interest_rate, "rate_type" => :rate_type, "loan_type" => :subtype,
+                   "original_amount" => :initial_balance }.freeze
+
+    def apply_loan_terms!
+      loan = account.accountable
+      return unless loan.is_a?(Loan)
+
+      LOAN_TERMS.each do |key, attr|
+        value = extracted_balance[key]
+        next if value.blank? || loan.public_send(attr).present? || !loan.enrichable?(attr)
+
+        loan.public_send("#{attr}=", value)
+      end
+      loan.save! if loan.changed?
+    end
+
+    # A balance on `date` that belongs to this import, so reverting removes it. A valuation the
+    # account already had that day is left alone: it isn't this import's to revert.
+    def record_valuation!(amount, date)
       return if account.entries.valuations.exists?(date:)
 
-      result = Account::ReconciliationManager.new(account).reconcile_balance(balance: value.to_d, date:)
+      result = Account::ReconciliationManager.new(account).reconcile_balance(balance: amount, date:)
       raise "Could not record the statement value: #{result.error_message}" unless result.success?
 
       account.entries.valuations.where(date:).update_all(import_id: id, import_locked: true)
+    end
+
+    def iso_date(value)
+      Date.iso8601(value.to_s)
+    rescue ArgumentError
+      nil
     end
 
     def checked_data_kinds(flags)

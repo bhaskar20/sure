@@ -9,10 +9,11 @@ For each document, you must determine:
    - `investment_statement`: An investment/brokerage statement showing holdings, trades, or portfolio performance
    - `retirement_statement`: A pension, 401(k), IRA, provident fund or other retirement account statement
    - `loan_statement`: A loan, mortgage, auto loan or student loan statement showing the balance owed, interest rate or payments
+   - `property_valuation`: An appraisal, property tax assessment or home value estimate stating what a property is worth
    - `payslip`: A payslip, pay stub or salary slip showing gross pay, deductions and net pay
    - `bill`: A utility, phone, internet, insurance premium or subscription bill showing an amount due
    - `receipt`: A receipt or invoice for a single purchase
-   - `financial_document`: Other financial documents like tax forms, property valuations or financial reports
+   - `financial_document`: Other financial documents like tax forms or financial reports
    - `contract`: Legal agreements, loan agreements, terms of service, or policy documents
    - `other`: Any document that doesn't fit the above categories
 
@@ -54,7 +55,7 @@ IMPORTANT GUIDELINES:
 
 Respond with ONLY valid JSON in this exact format (no markdown code blocks, no other text):
 {
-  "document_type": "bank_statement|credit_card_statement|investment_statement|retirement_statement|loan_statement|payslip|bill|receipt|financial_document|contract|other",
+  "document_type": "bank_statement|credit_card_statement|investment_statement|retirement_statement|loan_statement|property_valuation|payslip|bill|receipt|financial_document|contract|other",
   "data_kinds": { "transactions": true, "holdings": false, "trades": false, "balances": true, "valuations": false, "income": false, "bills": false },
   "summary": "A clear, concise summary of the document contents...",
   "extracted_data": {
