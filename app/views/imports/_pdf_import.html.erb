@@ -18,6 +18,10 @@
         <p class="text-sm text-secondary">
           <% if import.balance_document? %>
             <%= t("imports.pdf_import.balance.ready_for_review_description.#{import.document_type}") %>
+          <% elsif import.bill_document? %>
+            <%= t("imports.pdf_import.bill.ready_for_review_description") %>
+          <% elsif import.payment_document? %>
+            <%= t("imports.pdf_import.payment.ready_for_review_description.#{import.document_type}") %>
           <% else %>
             <%= t(import.investment_document? ? "imports.pdf_import.investment.ready_for_review_description" : "imports.pdf_import.ready_for_review_description", count: import.rows_count) %>
           <% end %>
@@ -46,7 +50,21 @@
           </p>
         </div>
 
-        <% if import.balance_document? %>
+        <% if import.bill_document? %>
+          <% bill_row = import.rows.first %>
+          <div class="space-y-2">
+            <h2 class="font-medium text-primary"><%= t("imports.pdf_import.bill.label") %></h2>
+            <div class="text-sm text-secondary px-3 py-2 bg-container-inset rounded-lg space-y-1">
+              <% if bill_row %>
+                <p><%= t("imports.pdf_import.bill.summary", amount: format_money(Money.new(bill_row.amount.to_d, bill_row.currency)),
+                         payee: bill_row.name, date: bill_row.date, frequency: bill_row.entity_type) %></p>
+              <% end %>
+              <% if import.account.nil? %>
+                <p class="text-xs text-subdued"><%= t("imports.pdf_import.bill.no_account") %></p>
+              <% end %>
+            </div>
+          </div>
+        <% elsif import.balance_document? %>
           <% balance_row = import.rows.first %>
           <div class="space-y-2">
             <h2 class="font-medium text-primary"><%= t("imports.pdf_import.balance.label.#{import.document_type}") %></h2>

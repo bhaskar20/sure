@@ -186,6 +186,7 @@ class PdfImport < Import
   end
 
   def import!
+    return import_bills! if bill_document?
     raise "Account required for PDF import" unless account.present?
     return import_investment! if investment_document?
     return import_balance! if balance_document?
@@ -253,6 +254,7 @@ class PdfImport < Import
 
       PdfImport::CardCredits.new(account: account, transactions: new_transactions).apply! if account.credit_card?
       Transaction.import!(new_transactions, recursive: true) if new_transactions.any?
+      attach_document!(Transaction.where(id: new_transactions.map(&:id)) + reconciled_now.map(&:entryable)) if payment_document?
       reconcile_entries!(reconciled_now, at: reconciled_at)
       link_counterparts!(to_link)
       learn_identifiers!(to_learn)
@@ -460,6 +462,9 @@ class PdfImport < Import
     imported = if statement_with_transactions? then %w[transactions balances]
     elsif investment_document? then %w[holdings trades balances]
     elsif balance_document? then %w[balances valuations]
+    elsif document_type == "payslip" then %w[income transactions]
+    elsif document_type == "receipt" then %w[transactions]
+    elsif bill_document? then %w[bills]
     else []
     end
     document_data_kinds - imported
@@ -512,9 +517,45 @@ class PdfImport < Import
     extracted_data.is_a?(Hash) ? extracted_data["balance"].presence || {} : {}
   end
 
+  # A payslip, receipt or bill's payee or employer, amount and dates
+  # (Ai::Generations::ExtractPaymentDocument). A payslip or receipt is kept as one extracted
+  # transaction too, so it is matched, categorized and published as a statement's rows are.
+  def extract_payment_document(reread_token: nil, cancelled: nil)
+    return unless payment_document? || bill_document?
+
+    outcome = pdf_reading.answer(Ai::Generations::ExtractPaymentDocument, cancelled:, document_type:)
+    document = outcome.value.deep_stringify_keys
+    data = { "document" => document }
+    data["transactions"] = [ payment_transaction(document) ].compact if payment_document?
+    return unless with_claim(reread_token) { update!(extracted_data: data, **reading_attributes(outcome, tuned_model: pdf_reading.model&.name)) }
+
+    data
+  end
+
+  def payment_document? = document_type.in?(PAYMENT_DOCUMENT_TYPES)
+
+  def bill_document? = document_type.in?(BILL_DOCUMENT_TYPES)
+
+  def extracted_document
+    extracted_data.is_a?(Hash) ? extracted_data["document"].presence || {} : {}
+  end
+
   # A document whose rows Sure can publish: a statement's transactions, an investment statement's
-  # trades and position adjustments, or a loan or property document's balance.
-  def importable_document? = statement_with_transactions? || investment_document? || balance_document?
+  # trades and position adjustments, a loan or property document's balance, a payslip or receipt's
+  # payment, or a bill.
+  def importable_document?
+    statement_with_transactions? || investment_document? || balance_document? || payment_document? || bill_document?
+  end
+
+  # Bills this import declared, which reverting removes: they hang off the family, not the import.
+  def created_bills
+    ids = extracted_data.is_a?(Hash) ? Array(extracted_data["created_bill_ids"]) : []
+    ids.any? ? family.recurring_transactions.where(id: ids) : RecurringTransaction.none
+  end
+
+  def data_committed?
+    super || created_bills.exists?
+  end
 
   # The checks a kept extraction failed, for the review flag.
   def failed_checks
@@ -613,11 +654,17 @@ class PdfImport < Import
   # The account type a statement of this document type belongs to.
   STATEMENT_ACCOUNT_TYPES = { "bank_statement" => "Depository", "credit_card_statement" => "CreditCard",
                               "investment_statement" => "Investment", "retirement_statement" => "Investment",
-                              "loan_statement" => "Loan", "property_valuation" => "Property" }.freeze
+                              "loan_statement" => "Loan", "property_valuation" => "Property",
+                              "payslip" => "Depository" }.freeze
   INVESTMENT_DOCUMENT_TYPES = %w[investment_statement retirement_statement].freeze
   # Documents that state one balance or value: a loan's balance owed, a property's valuation.
   BALANCE_DOCUMENT_TYPES = %w[loan_statement property_valuation].freeze
   VALUATION_ROW = "valuation"
+  # Documents that record one payment: a payslip's net pay, a receipt's total. They become one
+  # transaction through the statement path, with the PDF attached.
+  PAYMENT_DOCUMENT_TYPES = %w[payslip receipt].freeze
+  BILL_DOCUMENT_TYPES = %w[bill].freeze
+  BILL_ROW = "bill"
 
   AccountSuggestion = Data.define(:account, :last4)
 
@@ -808,6 +855,7 @@ class PdfImport < Import
   def generate_rows_from_extracted_data
     return generate_investment_rows if investment_document?
     return generate_balance_rows if balance_document?
+    return generate_bill_rows if bill_document?
 
     transaction do
       # insert_all! below bypasses ActiveRecord, so the `rows` association is
@@ -843,6 +891,8 @@ class PdfImport < Import
       unmatched, matched_entries = partition_already_recorded(candidates)
 
       reconcile_entries!(matched_entries)
+      # A receipt or payslip for a payment the account already has is that payment's evidence.
+      attach_document!(matched_entries.map(&:entryable)) if payment_document?
 
       classifications = if counterparty_classification_enabled?
         remember_statement_identifiers!
@@ -956,20 +1006,21 @@ class PdfImport < Import
   end
 
   def publishable?
-    account.present? && importable_document? && cleaned? && mappings.all?(&:valid?)
+    (account.present? || bill_document?) && importable_document? && cleaned? && mappings.all?(&:valid?)
   end
 
   def cleaned_from_validation_stats?(invalid_rows_count:)
-    account.present? && importable_document? && super
+    (account.present? || bill_document?) && importable_document? && super
   end
 
   def publishable_from_validation_stats?(invalid_rows_count:)
-    account.present? && importable_document? && super
+    (account.present? || bill_document?) && importable_document? && super
   end
 
   def column_keys
     if investment_document? then %i[date entity_type ticker qty price amount name]
     elsif balance_document? then %i[date amount name]
+    elsif bill_document? then %i[date amount name entity_type notes]
     else %i[date amount name category notes]
     end
   end
@@ -1133,6 +1184,78 @@ class PdfImport < Import
 
       account.entries.valuations.where(date:).update_all(import_id: id, import_locked: true)
     end
+
+    # A payslip's net pay as income, or a receipt's total as spending, in the extracted
+    # transactions' shape (positive is money in).
+    def payment_transaction(document)
+      date = iso_date(document["document_date"])
+      amount = (document_type == "payslip" ? document["net_pay"].presence || document["amount"] : document["amount"])&.to_d
+      return unless date && amount&.nonzero?
+
+      counterparty = document["counterparty"].presence || I18n.t("imports.document_types.#{document_type}")
+      notes = if document_type == "payslip" && document["gross_pay"].present?
+        I18n.t("imports.pdf_import.payment.payslip_notes", gross: document["gross_pay"], deductions: document["total_deductions"] || 0)
+      else
+        document["description"]
+      end
+      { "date" => date.iso8601, "amount" => (document_type == "payslip" ? amount.abs : -amount.abs).to_f, "name" => counterparty,
+        "notes" => notes.to_s, "category" => "" }
+    end
+
+    # The uploaded PDF on each transaction, once: a receipt or payslip is the payment's evidence.
+    def attach_document!(transactions)
+      content, filename = pdf_file_content, pdf_filename
+      return if content.blank? || filename.blank? || content.bytesize > Transaction::MAX_ATTACHMENT_SIZE
+
+      transactions.compact.each do |transaction|
+        next unless transaction.is_a?(Transaction)
+        next if transaction.attachments.any? { _1.filename.to_s == filename }
+        next if transaction.attachments.size >= Transaction::MAX_ATTACHMENTS_PER_TRANSACTION
+
+        transaction.attachments.attach(io: StringIO.new(content), filename:, content_type: "application/pdf")
+      end
+    end
+
+    # A bill as one row: payee, amount due, first due date and how often it recurs.
+    def generate_bill_rows
+      transaction do
+        rows.reload.destroy_all
+        document = extracted_document
+        due = iso_date(document["due_date"]) || iso_date(document["document_date"])
+        attributes = []
+        if document["amount"].present? && due
+          attributes << { import_id: id, source_row_number: 1, resource_type: BILL_ROW, date: due.strftime(date_format),
+                          amount: document["amount"].to_d.abs.to_s, name: document["counterparty"].presence || document["description"].to_s,
+                          entity_type: document["frequency"].presence || "monthly", notes: document["description"].to_s,
+                          currency: self.class.iso_currency(document["currency"]) || account&.currency || family.currency }
+        end
+        Import::Row.insert_all!(attributes) if attributes.any?
+        rows.reset
+        update_column(:rows_count, attributes.size)
+      end
+    end
+
+    # Each bill row becomes a declared bill (RecurringTransaction::DeclaredBill), on the chosen
+    # account if there is one. Their ids are kept so reverting can remove them.
+    def import_bills!
+      transaction do
+        created = rows.map do |row|
+          series = RecurringTransaction::DeclaredBill.new(family:, user: bill_owner, attrs: {
+            name: row.name, amount: row.amount, first_due_on: Date.strptime(row.date, date_format).iso8601,
+            frequency_preset: row.entity_type, account_id: account_id, notes: row.notes,
+            payment_url: extracted_document["payment_url"], currency: row.currency
+          }).build
+          raise ActiveRecord::RecordInvalid.new(series) unless series.errors.none? && RecurringTransaction::DeclaredBill.save(series)
+
+          series
+        end
+        update!(extracted_data: extracted_data.merge("created_bill_ids" => created.map(&:id)), status: :complete, error: nil)
+      end
+    end
+
+    # Whose write access decides the bill's account: the account was already checked when the
+    # reviewer chose it, so the family's admin, who may write to every account.
+    def bill_owner = family.users.find_by(role: :admin) || family.users.first
 
     def iso_date(value)
       Date.iso8601(value.to_s)
@@ -1538,6 +1661,10 @@ class PdfImport < Import
     # regenerating re-judges every statement line against what the account
     # actually holds now, so the review screen offers exactly what is missing.
     def revert_derived_state!
+      if bill_document?
+        created_bills.destroy_all
+        update_column(:extracted_data, extracted_data.except("created_bill_ids"))
+      end
       restore_settled_purchases!
       release_reconciliations!(account_id)
       return unless has_extracted_transactions?

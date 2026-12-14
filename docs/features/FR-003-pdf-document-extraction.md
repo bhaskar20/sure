@@ -195,6 +195,19 @@ Expected areas; refine before building.
   an import that can't restore it.
 - A loan statement's interest rate, rate type, loan type and original amount
   fill the loan's own fields only where they are blank and not locked.
+- Phase 4: a payslip's net pay becomes one income transaction (gross pay and
+  deductions in its notes), and a receipt's total one purchase, through the
+  statement path, so they are matched, categorized and reviewed as statement
+  rows are. Payslips suggest Depository accounts.
+- Receipts and payslips: the PDF is attached to the transaction they create,
+  or, when the account already has that payment, to the existing transaction
+  as soon as it is matched (before review), since matching already marks it
+  as backed by this document.
+- Receipt line items: the total only, with the PDF attached (no split).
+- Bills become declared bills (`RecurringTransaction::DeclaredBill`, the same
+  objects the assistant's `create_bill` makes), not plain recurring
+  transactions. An account is optional. Their ids are kept on the import, so
+  reverting removes them and the import counts as committed.
 - Build on `PdfImport#document_currency_code` (statement currency read from
   the document), from the statement currency fix.
 
@@ -214,7 +227,8 @@ Each phase is one PR.
 3. **Loan, mortgage and property statements** (PR 3): balances and
    valuations through `Ai::Generations::ExtractBalanceStatement`, with loan
    terms filling blank loan fields.
-4. **Payslips, bills and receipts.**
+4. **Payslips, bills and receipts** (PR 4): one
+   `Ai::Generations::ExtractPaymentDocument` for all three.
 5. **CSV column understanding.** A new `Ai::Generations::InferCsvColumns`
    reads headers plus a row sample and returns the data kind, a column→field
    map, date/number format, sign convention (single signed column, debit and
@@ -233,10 +247,6 @@ Each phase is one PR.
 - **OCR for scanned PDFs** when the model has no vision support, such as the
   small local models: bundle an OCR engine (for example Tesseract), or require
   a vision-capable model for scanned documents?
-- **Bills:** create recurring transactions, or the bills/goals objects the
-  assistant already supports (`create_bill`)?
-- **Receipt line items:** split the transaction by line item, or attach the
-  PDF and record the total only?
 - **Large documents:** a page limit, or chunked extraction for long annual
   statements?
 - **Batch upload:** several PDFs at once in the first version?
@@ -270,6 +280,9 @@ None. OCR and later-phase questions do not block phase 1.
   Phase 3 built on `feature/FR-003-phase-3-balance-statements` (stacked on
   phase 2): loan statements and property valuations produce a balance for
   review and publish.
+- 2026-12-14: Phase 3 merged with `main` after phase 2 was squash-merged.
+  Phase 4 built on `feature/FR-003-phase-4-payslips-bills-receipts`
+  (stacked on phase 3): payslips, receipts and bills.
 
 ## Handoff
 
