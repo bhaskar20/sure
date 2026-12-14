@@ -6,7 +6,7 @@
 | Priority | P1 |
 | Owner | claude-fr-003 |
 | Branch | `feature/FR-003-pdf-document-extraction` |
-| PR | [#19](https://github.com/bhaskar20/sure/pull/19) (phase 1), [#21](https://github.com/bhaskar20/sure/pull/21) (phase 2) |
+| PR | [#19](https://github.com/bhaskar20/sure/pull/19) (phase 1), [#21](https://github.com/bhaskar20/sure/pull/21) (phase 2), [#22](https://github.com/bhaskar20/sure/pull/22) (phase 3) |
 | Depends on | — |
 
 ## Problem
