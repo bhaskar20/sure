@@ -126,7 +126,7 @@ class PdfImportTest < ActiveSupport::TestCase
     assert_equal "retirement_statement", import.reload.document_type
     assert_equal %w[holdings balances], import.document_data_kinds
     assert_equal %w[holdings balances], returned.data_kinds
-    assert_equal %w[holdings balances], import.unextracted_data_kinds, "nothing is imported from a retirement statement yet"
+    assert_empty import.unextracted_data_kinds, "a retirement statement's holdings and balance are imported"
   end
 
   test "a statement's transactions and balances count as imported, other kinds don't" do
@@ -134,6 +134,47 @@ class PdfImportTest < ActiveSupport::TestCase
     @import.document_data_kinds = %w[transactions balances holdings]
 
     assert_equal %w[holdings], @import.unextracted_data_kinds
+  end
+
+  test "publishing an investment statement adds its trades and adjustments and sets the balance, and reverting removes them" do
+    account = accounts(:investment)
+    account.holdings.delete_all
+    Security::Resolver.any_instance.stubs(:resolve).returns(securities(:aapl))
+    import = imports(:pdf)
+    import.update!(document_type: "investment_statement", date_format: "%Y-%m-%d", account:, extracted_data: { "investment" => {
+      "currency" => "USD", "statement_date" => "2024-03-31", "total_value" => 6000,
+      "holdings" => [ { "name" => "Apple", "ticker" => "AAPL", "quantity" => 5, "price" => 150 } ],
+      "trades" => [ { "date" => "2024-03-10", "type" => "buy", "name" => "Apple", "ticker" => "AAPL", "quantity" => 2, "price" => 140, "amount" => 280 },
+                    { "date" => "2024-03-20", "type" => "dividend", "name" => "Apple", "ticker" => "AAPL", "amount" => 4 } ]
+    } })
+    import.generate_rows_from_extracted_data
+
+    assert_equal 3, import.reload.rows_count, "two trades and an adjustment of 3 units"
+    assert_equal 1, import.investment_adjustment_count
+    assert import.publishable?
+
+    import.import!
+
+    trades = import.entries.where(entryable_type: "Trade").map(&:entryable)
+    assert_equal [ 2, 3, 0 ].sort, trades.map { _1.qty.to_i }.sort
+    assert_equal [ "Buy", "Buy", "Dividend" ].sort, trades.map(&:investment_activity_label).sort
+    dividend = trades.find { _1.investment_activity_label == "Dividend" }
+    assert_equal(-4, dividend.entry.amount, "income is an inflow")
+    valuation = account.entries.valuations.find_by(date: Date.new(2024, 3, 31))
+    assert_equal 6000, valuation.amount
+    assert_equal import.id, valuation.import_id
+
+    import.revert
+
+    assert_not Entry.exists?(id: trades.map { _1.entry.id })
+    assert_not Entry.exists?(id: valuation.id)
+  end
+
+  test "an investment statement's holdings, trades and balances count as imported" do
+    @import.document_type = "retirement_statement"
+    @import.document_data_kinds = %w[holdings trades balances income]
+
+    assert_equal %w[income], @import.unextracted_data_kinds
   end
 
   test "a reading the model answered without data kinds stores none" do

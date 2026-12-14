@@ -6,7 +6,7 @@
 | Priority | P1 |
 | Owner | claude-fr-003 |
 | Branch | `feature/FR-003-pdf-document-extraction` |
-| PR | [#19](https://github.com/bhaskar20/sure/pull/19) (phase 1) |
+| PR | [#19](https://github.com/bhaskar20/sure/pull/19) (phase 1), [#21](https://github.com/bhaskar20/sure/pull/21) (phase 2) |
 | Depends on | — |
 
 ## Problem
@@ -170,6 +170,21 @@ Expected areas; refine before building.
   per kind rather than a list, because `Ai::Schema` reads a schema's only
   array property as a batched answer. They are stored in
   `imports.document_data_kinds`.
+- 2026-12-13 (owner): an investment statement's holdings come into Sure as
+  **position adjustments**. Sure derives holdings from trades, so for each
+  position whose quantity in Sure on the statement date differs from the
+  statement's (after the statement's own new trades), the review lists a Buy
+  or Sell of the difference at the statement price, dated the statement date.
+  The statement's total value becomes the account's balance on that date
+  through a reconciliation valuation, unless the account already has a
+  valuation that day.
+- 2026-12-13 (owner): an unknown account is picked or created in the review
+  with the existing PDF import account picker (investment and retirement
+  statements suggest Investment accounts); nothing is created automatically.
+- Positions without a printed ticker (ISIN or name only) get no adjustment
+  yet: securities are resolved by ticker, as in `TradeImport`.
+- Trades already in the account (same date, ticker and quantity; for cash
+  activity, same date and amount) are left out of the review.
 - Build on `PdfImport#document_currency_code` (statement currency read from
   the document), from the statement currency fix.
 
@@ -181,8 +196,11 @@ Each phase is one PR.
    kinds each document holds, stored and shown after processing, with a note
    naming the kinds Sure does not import yet. Statement-to-transactions is
    unchanged.
-2. **Investment and retirement statements**: holdings, trades, cash balance,
-   through `TradeImport` and holdings.
+2. **Investment and retirement statements** (PR 2): holdings, trades and the
+   statement value. `Ai::Generations::ExtractInvestmentStatement` reads every
+   page; `PdfImport::InvestmentRows` builds trade and adjustment rows; the
+   PDF review and the rows editor show them; publishing writes trades and the
+   valuation inside the import, so reverting removes them.
 3. **Loan, mortgage and property statements**: balances and valuations.
 4. **Payslips, bills and receipts.**
 5. **CSV column understanding.** A new `Ai::Generations::InferCsvColumns`
@@ -203,8 +221,6 @@ Each phase is one PR.
 - **OCR for scanned PDFs** when the model has no vision support, such as the
   small local models: bundle an OCR engine (for example Tesseract), or require
   a vision-capable model for scanned documents?
-- **Unknown accounts:** create the account automatically during review, or
-  only offer to create it?
 - **Bills:** create recurring transactions, or the bills/goals objects the
   assistant already supports (`create_bill`)?
 - **Receipt line items:** split the transaction by line item, or attach the
@@ -212,6 +228,11 @@ Each phase is one PR.
 - **Large documents:** a page limit, or chunked extraction for long annual
   statements?
 - **Batch upload:** several PDFs at once in the first version?
+- **Excluding a row** in the review: the rows editor can change a row but not
+  drop it, for transactions as for trades. Add a remove action to the shared
+  rows editor (phase 6's review screen), or earlier?
+- **ISIN-only positions:** resolve securities by ISIN where the provider
+  supports it, so funds without a ticker get adjustments?
 - **CSV entry point:** detect CSVs in the existing CSV import (pre-fill its
   mapping, suggested for phase 1), or route them through the PDF upload page?
 - **CSV row fallback:** cap how many unparseable rows go to the model per
@@ -230,6 +251,9 @@ None. OCR and later-phase questions do not block phase 1.
   plan proposed. Owner chose PDFs first.
 - 2026-12-13: Phase 1 built: richer classification and data kinds
   (`db/migrate/20261213120000_add_document_data_kinds_to_imports.rb`), PR #19.
+- 2026-12-13: Phase 2 built on `feature/FR-003-phase-2-investment-statements`
+  (stacked on phase 1): investment and retirement statements produce trades,
+  position adjustments and the statement value for review and publish.
 
 ## Handoff
 

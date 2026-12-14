@@ -438,6 +438,24 @@ class ImportsControllerTest < ActionDispatch::IntegrationTest
     assert_includes response.body, ERB::Util.html_escape(I18n.t("imports.pdf_import.data_kinds_not_imported", kinds: "income and balances"))
   end
 
+  test "an investment statement waiting for review shows its rows, adjustments and statement value" do
+    import = imports(:pdf_processed)
+    import.pdf_file.attach(io: StringIO.new(file_fixture("imports/sample_bank_statement.pdf").binread),
+                           filename: "sample_bank_statement.pdf", content_type: "application/pdf")
+    import.update!(status: :pending, document_type: "investment_statement", date_format: "%Y-%m-%d", account: accounts(:investment),
+                   extracted_data: { "investment" => { "statement_date" => "2024-03-31", "total_value" => 6000, "currency" => "USD" } })
+    import.rows.create!(source_row_number: 1, resource_type: PdfImport::InvestmentRows::ADJUSTMENT, entity_type: "Buy", date: "2024-03-31",
+                        ticker: "AAPL", qty: "3", price: "150", amount: "450", name: "Position adjustment: Apple", currency: "USD")
+
+    get import_url(import)
+
+    assert_response :success
+    assert_includes response.body, I18n.t("imports.pdf_import.investment.rows_label")
+    assert_includes response.body, I18n.t("imports.pdf_import.investment.adjustments_note", count: 1)
+    assert_includes response.body, "$6,000.00"
+    assert_includes response.body, I18n.t("imports.pdf_import.investment.review")
+  end
+
   test "a processed pdf import with no core data shows no data section" do
     import = imports(:pdf_processed)
     import.pdf_file.attach(io: StringIO.new(file_fixture("imports/sample_bank_statement.pdf").binread),

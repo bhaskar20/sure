@@ -187,6 +187,7 @@ class PdfImport < Import
 
   def import!
     raise "Account required for PDF import" unless account.present?
+    return import_investment! if investment_document?
 
     transaction do
       # Two statements of the family's accounts published at the same time
@@ -374,7 +375,7 @@ class PdfImport < Import
       # Matching is per-account, so anything reconciled against the old account
       # is no longer evidence-backed, and the rows have to be judged again.
       release_reconciliations!(previous_account_id)
-      if has_extracted_transactions?
+      if has_extracted_transactions? || extracted_investment.present?
         generate_rows_from_extracted_data
         sync_mappings
         refresh_status_after_regeneration!
@@ -451,11 +452,49 @@ class PdfImport < Import
     data
   end
 
-  # The kinds of data the document holds that Sure does not import from it yet: today only a
-  # bank or card statement's transactions and its balances are read into Sure.
+  # The kinds of data the document holds that Sure does not import from it yet: a bank or card
+  # statement's transactions and balances, and an investment statement's holdings, trades and
+  # balance, are read into Sure.
   def unextracted_data_kinds
-    document_data_kinds - (statement_with_transactions? ? %w[transactions balances] : [])
+    imported = if statement_with_transactions? then %w[transactions balances]
+    elsif investment_document? then %w[holdings trades balances]
+    else []
+    end
+    document_data_kinds - imported
   end
+
+  # An investment or retirement statement's positions, trades and balances
+  # (Ai::Generations::ExtractInvestmentStatement), read by a model over every page.
+  def extract_investment(reread_token: nil, cancelled: nil)
+    return unless investment_document?
+
+    outcome = pdf_reading.answer(Ai::Generations::ExtractInvestmentStatement, cancelled:)
+    data = { "investment" => outcome.value.deep_stringify_keys }
+    return unless with_claim(reread_token) { update!(extracted_data: data, **reading_attributes(outcome, tuned_model: pdf_reading.model&.name)) }
+
+    data
+  end
+
+  def investment_document? = document_type.in?(INVESTMENT_DOCUMENT_TYPES)
+
+  def extracted_investment
+    extracted_data.is_a?(Hash) ? extracted_data["investment"].presence || {} : {}
+  end
+
+  def investment_adjustment_count = rows.where(resource_type: PdfImport::InvestmentRows::ADJUSTMENT).count
+
+  # The statement's total value and its date, for the review: publishing sets the balance to it.
+  def investment_statement_value
+    value = extracted_investment["total_value"]
+    date = Date.iso8601(extracted_investment["statement_date"].to_s)
+    { date:, money: Money.new(value.to_d, account&.currency || self.class.iso_currency(extracted_investment["currency"]) || family.currency) } if value.present?
+  rescue ArgumentError
+    nil
+  end
+
+  # A document whose rows Sure can publish: a statement's transactions, or an
+  # investment statement's trades and position adjustments.
+  def importable_document? = statement_with_transactions? || investment_document?
 
   # The checks a kept extraction failed, for the review flag.
   def failed_checks
@@ -552,7 +591,9 @@ class PdfImport < Import
   end
 
   # The account type a statement of this document type belongs to.
-  STATEMENT_ACCOUNT_TYPES = { "bank_statement" => "Depository", "credit_card_statement" => "CreditCard" }.freeze
+  STATEMENT_ACCOUNT_TYPES = { "bank_statement" => "Depository", "credit_card_statement" => "CreditCard",
+                              "investment_statement" => "Investment", "retirement_statement" => "Investment" }.freeze
+  INVESTMENT_DOCUMENT_TYPES = %w[investment_statement retirement_statement].freeze
 
   AccountSuggestion = Data.define(:account, :last4)
 
@@ -741,6 +782,8 @@ class PdfImport < Import
   end
 
   def generate_rows_from_extracted_data
+    return generate_investment_rows if investment_document?
+
     transaction do
       # insert_all! below bypasses ActiveRecord, so the `rows` association is
       # never populated with what it wrote. Reload before destroying, or a second
@@ -888,19 +931,19 @@ class PdfImport < Import
   end
 
   def publishable?
-    account.present? && statement_with_transactions? && cleaned? && mappings.all?(&:valid?)
+    account.present? && importable_document? && cleaned? && mappings.all?(&:valid?)
   end
 
   def cleaned_from_validation_stats?(invalid_rows_count:)
-    account.present? && statement_with_transactions? && super
+    account.present? && importable_document? && super
   end
 
   def publishable_from_validation_stats?(invalid_rows_count:)
-    account.present? && statement_with_transactions? && super
+    account.present? && importable_document? && super
   end
 
   def column_keys
-    %i[date amount name category notes]
+    investment_document? ? %i[date entity_type ticker qty price amount name] : %i[date amount name category notes]
   end
 
   def requires_csv_workflow?
@@ -925,7 +968,7 @@ class PdfImport < Import
   end
 
   def required_column_keys
-    %i[date amount]
+    investment_document? ? %i[date entity_type amount] : %i[date amount]
   end
 
   def mapping_steps
@@ -952,6 +995,68 @@ class PdfImport < Import
     # The model calls a statement a statement reliably, but mixes up a card's and
     # a bank account's often enough that the document's own wording decides
     # between the two. Its text layer is enough; OCR is left to extraction.
+    def generate_investment_rows
+      transaction do
+        rows.reload.destroy_all
+        attributes = PdfImport::InvestmentRows.new(self).attributes
+        Import::Row.insert_all!(attributes) if attributes.any?
+        rows.reset
+        update_column(:rows_count, attributes.size)
+      end
+    end
+
+    # Trades and position adjustments become the account's trades, and the statement's total value
+    # its balance on the statement date. Each entry belongs to this import, so reverting removes it.
+    def import_investment!
+      transaction do
+        lock_accounts!([])
+        trades = rows.map { |row| investment_trade(row) }
+        Trade.import!(trades, recursive: true) if trades.any?
+        record_statement_value!
+        update!(status: :complete, error: nil)
+      end
+    end
+
+    def investment_trade(row)
+      security = investment_security(row.ticker)
+      label = row.entity_type
+      cash_only = label.in?(%w[Dividend Interest Fee])
+      qty = cash_only ? 0 : row.qty.to_d.abs * (label == "Sell" ? -1 : 1)
+      price = cash_only ? 0 : row.price.to_d
+      # Entry amounts are outflows when positive: a buy or fee spends cash, a sale or income adds it.
+      amount = cash_only ? row.amount.to_d.abs * (label == "Fee" ? 1 : -1) : qty * price
+      Trade.new(
+        security:, qty:, price:, currency: row.currency.presence || account.currency, investment_activity_label: label,
+        entry: Entry.new(account:, date: row.date_iso, amount:, name: row.name, currency: row.currency.presence || account.currency,
+                         import: self, import_locked: true)
+      )
+    end
+
+    def investment_security(ticker)
+      @investment_securities ||= {}
+      return nil if ticker.blank?
+
+      @investment_securities[ticker] ||= Security::Resolver.new(ticker).resolve
+    end
+
+    # The statement's total value as the account's balance on the statement date. A valuation the
+    # account already had that day is left alone: it isn't this import's to revert.
+    def record_statement_value!
+      value = extracted_investment["total_value"]
+      date = begin
+        Date.iso8601(extracted_investment["statement_date"].to_s)
+      rescue ArgumentError
+        nil
+      end
+      return unless value.present? && date
+      return if account.entries.valuations.exists?(date:)
+
+      result = Account::ReconciliationManager.new(account).reconcile_balance(balance: value.to_d, date:)
+      raise "Could not record the statement value: #{result.error_message}" unless result.success?
+
+      account.entries.valuations.where(date:).update_all(import_id: id, import_locked: true)
+    end
+
     def checked_data_kinds(flags)
       return [] unless flags.is_a?(Hash)
 
@@ -1317,7 +1422,7 @@ class PdfImport < Import
       return if data_committed?
       return unless pending? || complete?
 
-      target = statement_with_transactions? && rows_count > 0 ? "pending" : "complete"
+      target = importable_document? && rows_count > 0 ? "pending" : "complete"
       update!(status: target) unless status.to_s == target
     end
 
@@ -1382,7 +1487,7 @@ class PdfImport < Import
     # finishes as complete, the same way refresh_status_after_regeneration! ends
     # a fully reconciled import.
     def status_after_revert
-      statement_with_transactions? && rows_count > 0 ? :pending : :complete
+      importable_document? && rows_count > 0 ? :pending : :complete
     end
 
     def format_date_for_import(date_str)

@@ -76,11 +76,19 @@ class ProcessPdfJob < ApplicationJob
         return unless review_ambiguous_rows(pdf_import, reread_token:, cancelled:)
         return unless categorize_rows(pdf_import, reread_token:, cancelled:)
         return unless pdf_import.with_claim(reread_token) { pdf_import.sync_mappings; true }
+      elsif pdf_import.investment_document?
+        pdf_import.advance_progress!("extracting", reread_token:)
+        return unless pdf_import.extract_investment(reread_token:, cancelled:)
+
+        pdf_import.advance_progress!("matching", reread_token:)
+        return unless pdf_import.with_claim(reread_token) { pdf_import.generate_rows_from_extracted_data; true }
+        Rails.logger.info("ProcessPdfJob: Generated #{pdf_import.rows_count} investment rows for import #{pdf_import.id}")
       end
 
-      # Statements with extracted rows go to pending for user review/publish
+      # Statements and investment statements with rows go to pending for user review/publish
       # Other document types are marked complete (no further action needed)
-      final_status = statement_with_transactions?(document_type) && pdf_import.rows_count > 0 ? :pending : :complete
+      importable = statement_with_transactions?(document_type) || pdf_import.investment_document?
+      final_status = importable && pdf_import.rows_count > 0 ? :pending : :complete
       return unless pdf_import.with_claim(reread_token) { pdf_import.update!(status: final_status, reread_token: nil, processing_progress: pdf_import.finished_progress) }
 
       # Only once the result is written: a Stop that wins the last claim check sends no email.
