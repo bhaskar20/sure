@@ -31,6 +31,10 @@ pub const MODEL_ALIAS: &str = "sure-local";
 pub const DEFAULT_CONTEXT: u32 = 32_768;
 pub const MIN_CONTEXT: u32 = 32_768;
 const MAX_CONTEXT: u32 = 131_072;
+/// The most tokens one answer may take, leaving at least 24K of the smallest
+/// context for the request.
+pub const MAX_RESPONSE_TOKENS: u32 = 8_192;
+const _: () = assert!(MAX_RESPONSE_TOKENS <= MIN_CONTEXT / 4);
 
 /// A model offered in Preferences, pinned to an exact file and checksum.
 #[derive(Clone, Debug, Serialize)]
@@ -359,6 +363,10 @@ impl LocalAi {
             // (a few thousand tokens of rows) needs minutes; statements are sent in short
             // units (Ai::PdfReading::EXTRACT_CHUNK_CHARS) and each gets this long.
             ("OPENAI_REQUEST_TIMEOUT", "1200".to_string()),
+            // A small model can repeat itself until the context is full, which on a
+            // 32K window runs into the timeout above. A real batch of rows is a few
+            // thousand tokens; an answer cut at this limit makes Sure split the batch.
+            ("LLM_MAX_RESPONSE_TOKENS", MAX_RESPONSE_TOKENS.to_string()),
             // Small models often need a retry after a tool error (such as a
             // result too large for the context) before they can answer.
             ("ASSISTANT_MAX_TOOL_CALL_ITERATIONS", "6".to_string()),
