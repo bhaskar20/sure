@@ -62,6 +62,21 @@ module ImportsHelper
 
   # The review grid's columns: the import's own, plus the Counterparty column
   # on statement imports for members who opted into preview features.
+  # The PDF review's publish and review buttons, named for what the document's rows are.
+  def pdf_publish_label(import)
+    if import.balance_document? then t("imports.pdf_import.balance.publish")
+    elsif import.investment_document? then t("imports.pdf_import.investment.publish", count: import.rows_count)
+    else t("imports.pdf_import.publish_transactions", count: import.rows_count)
+    end
+  end
+
+  def pdf_review_label(import)
+    if import.balance_document? then t("imports.pdf_import.balance.review")
+    elsif import.investment_document? then t("imports.pdf_import.investment.review")
+    else t("imports.pdf_import.review_transactions")
+    end
+  end
+
   def review_column_keys(import)
     counterparty_column?(import) ? import.column_keys + [ :counterparty ] : import.column_keys
   end

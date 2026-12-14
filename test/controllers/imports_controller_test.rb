@@ -456,6 +456,23 @@ class ImportsControllerTest < ActionDispatch::IntegrationTest
     assert_includes response.body, I18n.t("imports.pdf_import.investment.review")
   end
 
+  test "a loan statement waiting for review shows its balance and names the buttons for it" do
+    import = imports(:pdf_processed)
+    import.pdf_file.attach(io: StringIO.new(file_fixture("imports/sample_bank_statement.pdf").binread),
+                           filename: "sample_bank_statement.pdf", content_type: "application/pdf")
+    import.update!(status: :pending, document_type: "loan_statement", date_format: "%Y-%m-%d", account: accounts(:loan),
+                   extracted_data: { "balance" => { "statement_date" => "2024-03-31", "balance" => 245_000, "interest_rate" => 6.25 } })
+    import.rows.create!(source_row_number: 1, resource_type: PdfImport::VALUATION_ROW, date: "2024-03-31", amount: "245000",
+                        name: "Balance from loan statement", currency: "USD")
+
+    get import_url(import)
+
+    assert_response :success
+    assert_includes response.body, I18n.t("imports.pdf_import.balance.label.loan_statement")
+    assert_includes response.body, "$245,000.00"
+    assert_includes response.body, I18n.t("imports.pdf_import.balance.review")
+  end
+
   test "a processed pdf import with no core data shows no data section" do
     import = imports(:pdf_processed)
     import.pdf_file.attach(io: StringIO.new(file_fixture("imports/sample_bank_statement.pdf").binread),

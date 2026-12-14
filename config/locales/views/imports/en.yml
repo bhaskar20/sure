@@ -655,6 +655,7 @@ en:
       investment_statement: Investment Statement
       retirement_statement: Retirement Statement
       loan_statement: Loan Statement
+      property_valuation: Property Valuation
       payslip: Payslip
       bill: Bill
       receipt: Receipt
@@ -815,6 +816,20 @@ en:
           one: "Publish %{count} Row"
           other: "Publish %{count} Rows"
         review: Review Trades
+      balance:
+        row_name:
+          loan_statement: Balance from loan statement
+          property_valuation: Valuation from property document
+        ready_for_review_description:
+          loan_statement: Your loan statement's balance isn't in this account yet. Review and publish it to update the balance.
+          property_valuation: This valuation isn't in this account yet. Review and publish it to update the property's value.
+        label:
+          loan_statement: Balance owed
+          property_valuation: Property value
+        as_of: "%{value} on %{date}. Publishing sets the account balance to it."
+        loan_terms: "Interest rate %{rate}%. Publishing fills in loan details the account doesn't have yet."
+        publish: Publish Balance
+        review: Review Balance
       view_summary: View import summary
       already_recorded_note:
         one: "%{count} was already in this account and was matched to the statement."

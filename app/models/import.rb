@@ -51,7 +51,7 @@ class Import < ApplicationRecord
   ALLOWED_PDF_MIME_TYPES = %w[application/pdf].freeze
 
   DOCUMENT_TYPES = %w[bank_statement credit_card_statement investment_statement retirement_statement loan_statement
-                      payslip bill receipt financial_document contract other].freeze
+                      property_valuation payslip bill receipt financial_document contract other].freeze
   # The kinds of core data a document can hold, whether or not Sure imports that kind yet.
   DOCUMENT_DATA_KINDS = %w[transactions holdings trades balances valuations income bills].freeze
 

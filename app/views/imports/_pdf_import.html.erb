@@ -15,7 +15,13 @@
 
       <div class="text-center space-y-2">
         <h1 class="font-medium text-primary text-center text-3xl"><%= t("imports.pdf_import.ready_for_review_title") %></h1>
-        <p class="text-sm text-secondary"><%= t(import.investment_document? ? "imports.pdf_import.investment.ready_for_review_description" : "imports.pdf_import.ready_for_review_description", count: import.rows_count) %></p>
+        <p class="text-sm text-secondary">
+          <% if import.balance_document? %>
+            <%= t("imports.pdf_import.balance.ready_for_review_description.#{import.document_type}") %>
+          <% else %>
+            <%= t(import.investment_document? ? "imports.pdf_import.investment.ready_for_review_description" : "imports.pdf_import.ready_for_review_description", count: import.rows_count) %>
+          <% end %>
+        </p>
       </div>
 
       <%= render "imports/pdf_review_flag", import: %>
@@ -40,7 +46,20 @@
           </p>
         </div>
 
-        <% if import.investment_document? %>
+        <% if import.balance_document? %>
+          <% balance_row = import.rows.first %>
+          <div class="space-y-2">
+            <h2 class="font-medium text-primary"><%= t("imports.pdf_import.balance.label.#{import.document_type}") %></h2>
+            <div class="text-sm text-secondary px-3 py-2 bg-container-inset rounded-lg space-y-1">
+              <% if balance_row %>
+                <p><%= t("imports.pdf_import.balance.as_of", value: format_money(Money.new(balance_row.amount.to_d, balance_row.currency)), date: balance_row.date) %></p>
+              <% end %>
+              <% if (rate = import.extracted_balance["interest_rate"]).present? %>
+                <p class="text-xs text-subdued"><%= t("imports.pdf_import.balance.loan_terms", rate: rate) %></p>
+              <% end %>
+            </div>
+          </div>
+        <% elsif import.investment_document? %>
           <div class="space-y-2">
             <h2 class="font-medium text-primary"><%= t("imports.pdf_import.investment.rows_label") %></h2>
             <div class="text-sm text-secondary px-3 py-2 bg-container-inset rounded-lg space-y-1">
@@ -140,7 +159,7 @@
       <div class="space-y-2 flex flex-col">
         <% if import.publishable? %>
           <%= render DS::Button.new(
-                text: t(import.investment_document? ? "imports.pdf_import.investment.publish" : "imports.pdf_import.publish_transactions", count: import.rows_count),
+                text: pdf_publish_label(import),
                 href: publish_import_path(import),
                 method: :post,
                 variant: :primary,
@@ -149,9 +168,9 @@
                                             body: t("imports.pdf_import.review_flag.confirm_body"),
                                             btn_text: t("imports.pdf_import.review_flag.confirm_button")) if import.extraction_flagged?)
               ) %>
-          <%= render DS::Link.new(text: t(import.investment_document? ? "imports.pdf_import.investment.review" : "imports.pdf_import.review_transactions"), href: import_clean_path(import), variant: "secondary", full_width: true) %>
+          <%= render DS::Link.new(text: pdf_review_label(import), href: import_clean_path(import), variant: "secondary", full_width: true) %>
         <% elsif import.account.present? %>
-          <%= render DS::Link.new(text: t(import.investment_document? ? "imports.pdf_import.investment.review" : "imports.pdf_import.review_transactions"), href: import_clean_path(import), variant: "primary", full_width: true) %>
+          <%= render DS::Link.new(text: pdf_review_label(import), href: import_clean_path(import), variant: "primary", full_width: true) %>
         <% else %>
           <p class="text-center text-sm text-secondary"><%= t("imports.pdf_import.select_account_to_continue") %></p>
         <% end %>
