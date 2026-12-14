@@ -69,6 +69,14 @@ class Ai::Generations::ReadPdfTest < ActiveSupport::TestCase
     assert_equal "bank_statement", result.value[:document_type]
   end
 
+  test "asks for the kinds of data the document holds, from the kinds Sure knows" do
+    schema = Ai::Generations::ReadPdf.static_schema
+
+    assert_includes schema[:required], "data_kinds"
+    assert_equal Import::DOCUMENT_DATA_KINDS, schema.dig(:properties, :data_kinds, :required)
+    assert_includes schema.dig(:properties, :document_type, :enum), "payslip"
+  end
+
   test "no batch answered is unusable, not a document of no type" do
     generation = Ai::Generations::ReadPdf.new(units: [], file: DocumentFile.new(""), family: nil)
 

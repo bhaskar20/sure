@@ -112,6 +112,42 @@ class PdfImportTest < ActiveSupport::TestCase
     assert requests.all? { _1.attachments.empty? }, "a text-only model is sent the text, not the file"
   end
 
+  test "process_with_ai stores the kinds of data the document holds" do
+    use_ai_routes(extract_pdf: %w[gpu/qwen3-8b])
+    import = PdfImport.create_from_statement!(statement: create_pdf_statement)
+    DocumentFile.any_instance.stubs(:text_layer?).returns(true)
+    DocumentFile.any_instance.stubs(:text_pages).returns([ "Quarterly brokerage statement" ])
+    stub_ai(:extract_pdf, returns: { document_type: "retirement_statement", summary: "Pension statement",
+                                     data_kinds: { holdings: true, balances: true, trades: false, horoscopes: true },
+                                     extracted_data: nil })
+
+    returned = with_ai_capsule { import.process_with_ai }
+
+    assert_equal "retirement_statement", import.reload.document_type
+    assert_equal %w[holdings balances], import.document_data_kinds
+    assert_equal %w[holdings balances], returned.data_kinds
+    assert_equal %w[holdings balances], import.unextracted_data_kinds, "nothing is imported from a retirement statement yet"
+  end
+
+  test "a statement's transactions and balances count as imported, other kinds don't" do
+    @import.document_type = "bank_statement"
+    @import.document_data_kinds = %w[transactions balances holdings]
+
+    assert_equal %w[holdings], @import.unextracted_data_kinds
+  end
+
+  test "a reading the model answered without data kinds stores none" do
+    use_ai_routes(extract_pdf: %w[gpu/qwen3-8b])
+    import = PdfImport.create_from_statement!(statement: create_pdf_statement)
+    DocumentFile.any_instance.stubs(:text_layer?).returns(true)
+    DocumentFile.any_instance.stubs(:text_pages).returns([ "A letter" ])
+    stub_ai(:extract_pdf, returns: { document_type: "other", summary: "A letter", extracted_data: nil })
+
+    with_ai_capsule { import.process_with_ai }
+
+    assert_equal [], import.reload.document_data_kinds
+  end
+
   test "process_with_ai corrects a card statement the model called a bank statement" do
     use_ai_routes
     import = PdfImport.create_from_statement!(statement: create_pdf_statement)

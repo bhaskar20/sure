@@ -653,10 +653,23 @@ en:
       bank_statement: Bank Statement
       credit_card_statement: Credit Card Statement
       investment_statement: Investment Statement
+      retirement_statement: Retirement Statement
+      loan_statement: Loan Statement
+      payslip: Payslip
+      bill: Bill
+      receipt: Receipt
       financial_document: Financial Document
       contract: Contract
       other: Other Document
       unknown: Unknown Document
+    document_data_kinds:
+      transactions: Transactions
+      holdings: Holdings
+      trades: Trades
+      balances: Balances
+      valuations: Valuations
+      income: Income
+      bills: Bills
     pdf_import:
       counterparty_title: Transfers between your accounts
       counterparty_internal:
@@ -698,6 +711,8 @@ en:
       delete_import: Delete import
       complete_title: Document analyzed
       complete_description: We've analyzed your PDF and here's what we found.
+      data_kinds_label: Data found
+      data_kinds_not_imported: "Sure can't import %{kinds} from this document yet. It's saved and summarized so the assistant can use it."
       document_type_label: Document Type
       source_statement: Source statement
       summary_label: Summary

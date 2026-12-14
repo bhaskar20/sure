@@ -236,6 +236,19 @@
           </p>
         </div>
 
+        <% if import.document_data_kinds.any? %>
+          <div class="space-y-2">
+            <h2 class="font-medium text-primary"><%= t("imports.pdf_import.data_kinds_label") %></h2>
+            <p class="text-sm text-secondary px-3 py-2 bg-container-inset rounded-lg">
+              <%= import.document_data_kinds.map { |kind| t("imports.document_data_kinds.#{kind}") }.to_sentence %>
+            </p>
+            <% if import.unextracted_data_kinds.any? %>
+              <%= render DS::Alert.new(variant: :info, message: t("imports.pdf_import.data_kinds_not_imported",
+                    kinds: import.unextracted_data_kinds.map { |kind| t("imports.document_data_kinds.#{kind}").downcase }.to_sentence)) %>
+            <% end %>
+          </div>
+        <% end %>
+
         <div class="space-y-2">
           <h2 class="font-medium text-primary"><%= t("imports.pdf_import.summary_label") %></h2>
           <p class="text-sm text-secondary px-3 py-2 bg-container-inset rounded-lg whitespace-pre-wrap">
