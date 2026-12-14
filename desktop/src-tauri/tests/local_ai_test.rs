@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use sure_desktop_lib::local_ai::{check_gguf, file_name_from_url, LocalAi, CATALOG, DEFAULT_CONTEXT, MODEL_ALIAS};
+use sure_desktop_lib::local_ai::{check_gguf, file_name_from_url, LocalAi, CATALOG, DEFAULT_CONTEXT, MAX_RESPONSE_TOKENS, MODEL_ALIAS};
 
 fn temp_root(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("sure-ai-{name}-{}", std::process::id()));
@@ -86,6 +86,7 @@ fn sure_only_gets_ai_settings_when_enabled_with_a_downloaded_model() {
     assert_eq!(env["OPENAI_MODEL"], MODEL_ALIAS);
     assert_eq!(env["LLM_CONTEXT_WINDOW"], config.context.to_string());
     assert_eq!(env["RAILS_AI_MAX_THREADS"], "1");
+    assert_eq!(env["LLM_MAX_RESPONSE_TOKENS"], MAX_RESPONSE_TOKENS.to_string(), "a looping answer stops long before the timeout");
 
     ai.set_enabled(false).unwrap();
     assert!(ai.rails_env().is_empty(), "off means Sure's own settings apply");

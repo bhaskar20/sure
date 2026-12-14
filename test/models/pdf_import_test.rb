@@ -418,6 +418,33 @@ class PdfImportTest < ActiveSupport::TestCase
     assert_equal "1500.0", salary_row.amount
   end
 
+  test "rows take the currency printed on the statement, not the family's or the account's" do
+    @import.family.update!(currency: "SGD")
+    import = statement_import(document_type: "bank_statement", last4: nil)
+    output = import.account_statement.sanitized_parser_output.merge("extracted_currency" => "USD")
+    import.account_statement.update_columns(sanitized_parser_output: output, currency: "SGD")
+    import.update!(extracted_data: { "transactions" => [ { "date" => "2026-11-02", "amount" => -9.0, "name" => "Coffee" } ] })
+
+    import.generate_rows_from_extracted_data
+    assert_equal [ "USD" ], import.rows.pluck(:currency)
+
+    sgd_account = import.family.accounts.create!(name: "SGD savings", balance: 0, currency: "SGD", accountable: Depository.new)
+    import.update!(account: sgd_account)
+    import.generate_rows_from_extracted_data
+    assert_equal [ "USD" ], import.rows.pluck(:currency)
+  end
+
+  test "rows fall back to the account's currency when the statement printed none" do
+    @import.family.update!(currency: "SGD")
+    import = statement_import(document_type: "bank_statement", last4: nil)
+    eur_account = import.family.accounts.create!(name: "EUR savings", balance: 0, currency: "EUR", accountable: Depository.new)
+    import.update!(account: eur_account, extracted_data: { "transactions" => [ { "date" => "2026-11-02", "amount" => -9.0, "name" => "Coffee" } ] })
+
+    import.generate_rows_from_extracted_data
+
+    assert_equal [ "EUR" ], import.rows.pluck(:currency)
+  end
+
   test "generate_rows_from_extracted_data does nothing without extracted transactions" do
     @import.generate_rows_from_extracted_data
     assert_equal 0, @import.rows.count
