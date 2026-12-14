@@ -227,6 +227,61 @@ class PdfImportTest < ActiveSupport::TestCase
     assert_equal %w[bills], @import.unextracted_data_kinds
   end
 
+  test "a payslip's net pay becomes an income row with its gross and deductions in the notes" do
+    import = payment_import("payslip", accounts(:depository), "counterparty" => "Acme Corp", "document_date" => "2024-03-28",
+                                                              "amount" => 3100, "gross_pay" => 4200, "total_deductions" => 1100, "net_pay" => 3100)
+
+    row = import.rows.sole
+    assert_equal [ "Acme Corp", "2024-03-28" ], [ row.name, row.date ]
+    assert row.signed_amount.negative?, "pay is money in"
+    assert_equal 3100, row.signed_amount.abs
+    assert_match "4200", row.notes
+  end
+
+  test "publishing a receipt adds the purchase with the PDF attached" do
+    import = payment_import("receipt", accounts(:depository), "counterparty" => "Hardware Store", "document_date" => "2024-03-12", "amount" => 42.5)
+
+    import.import!
+
+    transaction = import.entries.sole.entryable
+    assert_equal 42.5, import.entries.sole.amount
+    assert_equal [ "receipt.pdf" ], transaction.attachments.map { _1.filename.to_s }
+  end
+
+  test "a receipt for a purchase the account already has attaches to it instead of adding a row" do
+    account = accounts(:depository)
+    existing = account.entries.create!(date: Date.new(2024, 3, 12), name: "HARDWARE STORE 123", amount: 42.5, currency: "USD", entryable: Transaction.new)
+
+    import = payment_import("receipt", account, "counterparty" => "Hardware Store", "document_date" => "2024-03-12", "amount" => 42.5)
+
+    assert_equal 0, import.rows_count
+    assert_equal [ "receipt.pdf" ], existing.entryable.reload.attachments.map { _1.filename.to_s }
+  end
+
+  test "a bill becomes one row and publishing declares it, with or without an account, and reverting removes it" do
+    import = imports(:pdf)
+    import.update!(document_type: "bill", date_format: "%Y-%m-%d", extracted_data: { "document" => {
+      "counterparty" => "City Power", "amount" => 84.2, "currency" => "USD", "document_date" => "2024-03-01", "due_date" => "2024-03-20",
+      "frequency" => "monthly", "description" => "Electricity", "payment_url" => "https://pay.example.com"
+    } })
+    import.generate_rows_from_extracted_data
+    import.reload
+
+    assert_equal [ "2024-03-20", "84.2", "City Power", "monthly" ], import.rows.sole.attributes.values_at("date", "amount", "name", "entity_type")
+    assert import.publishable?, "a bill needs no account"
+
+    assert_difference -> { @import.family.recurring_transactions.count }, 1 do
+      import.import!
+    end
+    bill = import.created_bills.sole
+    assert_equal [ "City Power", 84.2, Date.new(2024, 3, 20) ], [ bill.name, bill.amount.to_f, bill.next_expected_date ]
+    assert import.data_committed?
+
+    import.revert
+
+    assert_not RecurringTransaction.exists?(bill.id)
+  end
+
   test "a reading the model answered without data kinds stores none" do
     use_ai_routes(extract_pdf: %w[gpu/qwen3-8b])
     import = PdfImport.create_from_statement!(statement: create_pdf_statement)
@@ -923,6 +978,16 @@ class PdfImportTest < ActiveSupport::TestCase
   end
 
   private
+    def payment_import(document_type, account, document)
+      import = imports(:pdf)
+      import.pdf_file.attach(io: StringIO.new("%PDF-1.4 receipt"), filename: "receipt.pdf", content_type: "application/pdf")
+      import.update!(document_type:, date_format: "%Y-%m-%d", account:, signage_convention: "inflows_positive",
+                     extracted_data: { "document" => document.merge("currency" => "USD") })
+      import.update!(extracted_data: import.extracted_data.merge("transactions" => [ import.send(:payment_transaction, import.extracted_document) ]))
+      import.generate_rows_from_extracted_data
+      import.reload
+    end
+
     def balance_import(account, document_type, data)
       import = imports(:pdf)
       import.update!(document_type:, date_format: "%Y-%m-%d", account:,

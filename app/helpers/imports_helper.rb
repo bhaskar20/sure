@@ -65,6 +65,8 @@ module ImportsHelper
   # The PDF review's publish and review buttons, named for what the document's rows are.
   def pdf_publish_label(import)
     if import.balance_document? then t("imports.pdf_import.balance.publish")
+    elsif import.bill_document? then t("imports.pdf_import.bill.publish")
+    elsif import.payment_document? then t("imports.pdf_import.payment.publish.#{import.document_type}")
     elsif import.investment_document? then t("imports.pdf_import.investment.publish", count: import.rows_count)
     else t("imports.pdf_import.publish_transactions", count: import.rows_count)
     end
@@ -72,6 +74,7 @@ module ImportsHelper
 
   def pdf_review_label(import)
     if import.balance_document? then t("imports.pdf_import.balance.review")
+    elsif import.bill_document? then t("imports.pdf_import.bill.review")
     elsif import.investment_document? then t("imports.pdf_import.investment.review")
     else t("imports.pdf_import.review_transactions")
     end
