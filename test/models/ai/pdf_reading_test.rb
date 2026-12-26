@@ -217,6 +217,16 @@ class Ai::PdfReadingTest < ActiveSupport::TestCase
     end
   end
 
+  test "a date heading may lack the space after its day or carry the day's total; a description is not one" do
+    date = ->(line) { line[Ai::PdfReading::DATE_HEADING, :date] }
+
+    assert_equal "Thursday, 1Oct 2026", date.("Thursday, 1Oct 2026")
+    assert_equal "Sat, 14 Nov 2026", date.("Sat, 14 Nov 2026      SGD -11.50")
+    assert_nil date.("Pizza 12 inch      SGD 5.00")
+    assert_nil date.("12 inch pizza      SGD 5.00")
+    assert_nil date.("12 inch      SGD 5.00")
+  end
+
   test "long text pages are chunked at line boundaries unless a line itself is too long" do
     reader = reading("page one")
     reader.stubs(:chunk_chars).returns(12)

@@ -9,12 +9,14 @@
 #   nil when neither has both: the extraction is flagged as unchecked, and no other way of reading
 #   would do better;
 # - amounts_in_source: every amount appears in the text the model read (the text layer or an OCR
-#   transcription); nil when it read images or the PDF;
+#   transcription), at least as many times as there are rows with it, so a row returned twice
+#   fails; nil when it read images or the PDF;
 # - dates_anchored: the share of rows whose date is the last date printed within DATE_WINDOW
 #   characters before that row's amount. Right extractions scored 0.62-0.77, wrong dates under
 #   0.2. A heuristic tuned on two statements, not a rule; nil without text;
 # - complete: false when pages were skipped (no route could read them) or are still pending
-#   after an outage, since rows missing from both sides can still reconcile; nil when not known.
+#   after an outage, since rows missing from both sides can still reconcile, or when a run of
+#   identical printed lines came back as fewer rows; nil when not known.
 # Rows with a zero amount ("Balance brought forward") are ignored; a row with no date or amount is
 # kept and fails the checks (dates_anchored, reconciles). A period check was dropped:
 # models write the period to fit their dates.
@@ -142,7 +144,8 @@ class Ai::Generations::ExtractBankStatement < Ai::Generation
   # Batches in document order: rows concatenated, the first row of a batch dropped when it repeats
   # the last row of the batch before (#846: a chunk boundary can cut a table, and both sides read
   # the cut row), the first batch's opening figures and the last batch's closing ones. Equal rows
-  # anywhere else are two purchases, and both are kept.
+  # anywhere else are two purchases, and both are kept, as they are at a boundary when the text
+  # prints the amount for each of them.
   def merge_values(values)
     # A run with every slice skipped is not an empty statement: no model answered. Fail the way
     # so Auto can try another, and keep an explicit empty transactions list from a real answer.
@@ -156,7 +159,8 @@ class Ai::Generations::ExtractBankStatement < Ai::Generation
     batches = values.map { Array(_1[:transactions]) }
     kept = batches.each_with_index.flat_map do |rows, i|
       previous = i.positive? ? batches[i - 1].last : nil
-      rows.first && previous && same_row?(rows.first, previous, period:) ? rows.drop(1) : rows
+      repeated = rows.first && previous && same_row?(rows.first, previous, period:) && !each_printed?(rows.first, batches.flatten(1))
+      repeated ? rows.drop(1) : rows
     end
 
     first = ->(key) { values.lazy.map { _1[key] }.find(&:present?) }
@@ -214,6 +218,14 @@ class Ai::Generations::ExtractBankStatement < Ai::Generation
     key.(row) == key.(other)
   end
 
+  # Whether the text prints the row's amount for every row that has it. false for images and the PDF.
+  def each_printed?(row, rows)
+    text = self.class.normalized(@units.filter_map(&:text).join("\n"))
+    return false if text.blank? || row[:amount].nil?
+
+    self.class.printed_count(row[:amount], text) >= rows.count { _1[:amount]&.abs == row[:amount].abs }
+  end
+
   # source: the text the model read, or nil for images and the PDF. balances: the opening and
   # closing balances read from the text layer (AccountStatement::TextMetadataParser), when found.
   def self.checks(value, source: nil, balances: {})
@@ -228,14 +240,12 @@ class Ai::Generations::ExtractBankStatement < Ai::Generation
     elsif !(opening.nil? || closing.nil?)
       rows.any? && (opening.to_d + rows.sum { _1[:amount].to_d }).round(2) == closing.to_d.round(2)
     end
-    # Whitespace goes, so "1 February" reads as "1february", except between two digits, where it
-    # keeps the numbers apart: "120.00 -100.00" is two amounts, neither of them 20.00.
-    text = source&.downcase&.gsub(/(?<=\d)\s+(?=\d)/, "|")&.gsub(/\s+/, "")
+    text = normalized(source)
     return Checks.new(reconciles:, amounts_in_source: nil, dates_anchored: invalid_date ? 0.0 : nil) if text.blank? || rows.empty?
 
     dates = dated.flat_map { |row| printed_dates(row[:date]).map { [ _1, row[:date] ] } }.uniq
                  .map { |form, date| [ form_pattern(form), form.length, date ] }
-    Checks.new(reconciles:, amounts_in_source: dated.all? { |row| row[:amount] && text.match?(amount_pattern(row[:amount])) },
+    Checks.new(reconciles:, amounts_in_source: amounts_printed?(rows, text), complete: (false if repeats_lost?(rows, source)),
                dates_anchored: invalid_date ? 0.0 : (dated.count { date_anchored?(_1, dates, text) } / dated.size.to_f).round(2))
   end
 
@@ -283,6 +293,14 @@ class Ai::Generations::ExtractBankStatement < Ai::Generation
   end
 
   class << self
+    # Text as the checks search it. Whitespace goes, so "1 February" reads as "1february", except
+    # between two digits, where it keeps the numbers apart: "120.00 -100.00" is two amounts,
+    # neither of them 20.00.
+    def normalized(source) = source&.downcase&.gsub(/(?<=\d)\s+(?=\d)/, "|")&.gsub(/\s+/, "")
+
+    # How many times normalized text prints an amount.
+    def printed_count(amount, text) = text.scan(amount_pattern(amount)).size
+
     # A batch can print "1 February" or "02/01" without the year, and the prompt asks for --MM-DD
     # then. Resolve it against the whole statement period: for a December-to-January statement,
     # "1 January" belongs to the closing year, not the opening one. When the period doesn't
@@ -302,6 +320,25 @@ class Ai::Generations::ExtractBankStatement < Ai::Generation
     end
 
     private
+      # Whether every row has an amount, printed at least once for each row with it.
+      def amounts_printed?(rows, text)
+        return false if rows.any? { _1[:amount].nil? }
+
+        rows.map { _1[:amount].to_d.abs }.tally.all? { |amount, count| printed_count(amount, text) >= count }
+      end
+
+      # Whether a run of identical printed lines, each a transaction, came back as fewer rows: a
+      # model loses count in a long one. Only lines next to each other count, since a statement can
+      # list the same transactions again in another section, and only amounts the rows have.
+      def repeats_lost?(rows, source)
+        counts = rows.map { _1[:amount].to_d.abs }.tally
+        lines = source.lines.map(&:squish).reject(&:blank?)
+        lines.chunk_while { |line, following| line == following }.select(&:many?).any? do |run|
+          text = normalized(run.first)
+          counts.any? { |amount, count| count < run.size && text.match?(/#{amount_pattern(amount)}\D*\z/) }
+        end
+      end
+
       # The rows with the disagreeing signs flipped, or nil when nothing changes.
       def corrected_signs(rows, opening, liability:)
         previous = opening

@@ -2,15 +2,19 @@
 # headings ("Saturday, 15 Nov 2026"), each row ending in a currency amount
 # whose sign gives the direction ("SGD - 12.30" out, "SGD 500.00" in).
 #
-# Such exports print no running balance or totals, so nothing reconciles.
+# Such exports print no running balance, so nothing reconciles overall.
 # Instead it only accepts a document where every row sits under a heading it
 # could read, every amount is in a row, and the signs follow one convention:
 # "-" for money out, and either "+" or no sign (not both) for money in.
+# A card's export may also print each day's total on its heading ("Sat, 14 Nov
+# 2026  SGD -11.50"), and the day's rows must then add up to it.
 # Anything else returns nil and the caller falls back to LLM extraction.
 #
 # The header above the first heading may print the account's balance as of
 # the export ("Ledger Balance" over "SGD 1,234.56"). That is the closing
-# balance, and the opening balance is what it was before the listed rows.
+# balance, and the opening balance is what it was before the listed rows. A
+# card's header prints the credit still available, not what is owed, so its
+# balances are left out.
 class DocumentFile::TransactionHistoryParser
   MONTH = "(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\\.?"
   HEADING = /\A(?:[a-z]+[,.]\s+)?(\d{1,2})\s+#{MONTH}\s+(\d{4})[\s|.]*\z/i
@@ -18,13 +22,17 @@ class DocumentFile::TransactionHistoryParser
   # rows would land on the previous date, so it is repaired or nothing is read.
   # A day must keep at least one real digit, so "October 2026" is no "O ctober".
   DAY = "(?:\\d[\\dlio]?|[lio]\\d)"
-  HEADING_SHAPE = /\A(?:[a-z]+[,.]\s+)?(#{DAY})\s+([a-z0-9]{3,9}\.?)\s+([\dlio]{4})[\s|.]*\z/i
-  # Anything else that starts like a dated heading ("13Nov 2026") but does
+  # OCR also drops the space after the day ("1Oct 2026").
+  HEADING_SHAPE = /\A(?:[a-z]+[,.]\s+)?(#{DAY})(?:\s+(?=[a-z0-9])|(?=[a-z]|0ct))([a-z0-9]{3,9}\.?)\s+([\dlio]{4})[\s|.]*\z/i
+  # Anything else that starts like a dated heading ("13.Nov 2026") but does
   # not read as one. Month separators ("June 2026") do not start with a day.
   HEADING_LIKE = /\A(?:[a-z]+[,.]?\s+)?#{DAY}[\s.]*[a-z0-9]{3,9}\.?[\s,]+[\dlio]{4}\b/i
   OCR_LETTERS = { "0" => "o", "1" => "l", "5" => "s", "8" => "b" }.freeze
   OCR_DIGITS = { "l" => "1", "L" => "1", "i" => "1", "I" => "1", "o" => "0", "O" => "0" }.freeze
   ROW = /\A(.*?)\s{2,}(?:[A-Z]{3}|S\$|\$)\s?([-+])?\s?(\d{1,3}(?:,\d{3})*\.\d{2})\s*\z/
+  # A last digit OCR read as a euro sign ("SGD -5.8€" for 5.86). Read as a 6 only
+  # where a day's total checks it.
+  MISREAD_SIX = /(?<=\.\d)€\z/
   # Amounts this layout cannot read as a row: no cents, a decimal comma, a
   # symbol it does not know.
   ANY_AMOUNT = /\d\.\d{2}\b|(?:\b[A-Z]{3}|[$€£¥₹])\s?[-+]?\s?\d/
@@ -42,11 +50,13 @@ class DocumentFile::TransactionHistoryParser
   MIN_HEADINGS = 2
   MIN_ROWS = 3
 
-  def self.parse(pages)
-    new(pages).parse
+  # liability: whether the export is a card's.
+  def self.parse(pages, liability: false)
+    new(pages, liability:).parse
   end
 
-  def initialize(pages)
+  def initialize(pages, liability: false)
+    @liability = liability
     @lines = Array(pages).flat_map { |page| page.to_s.split("\n") }.map(&:strip)
   end
 
@@ -56,11 +66,13 @@ class DocumentFile::TransactionHistoryParser
     date = nil
     balance_labels = nil
     balance = nil
+    day_total = nil
+    day_rows = 0   # where the current heading's rows start
 
     @lines.each do |text|
       next if text.empty?
 
-      unless date || balance
+      unless date || balance || @liability
         # The amounts can sit a line or two below their labels, under an
         # "As at:" caption printed beside them.
         if balance_labels && text.match?(BALANCE_AMOUNT)
@@ -72,13 +84,18 @@ class DocumentFile::TransactionHistoryParser
         end
       end
 
-      if (shape = HEADING_SHAPE.match(text))
-        m = HEADING.match(repaired_heading(text, shape))
+      heading, total = heading_and_total(text.sub(MISREAD_SIX, "6"))
+      if (shape = HEADING_SHAPE.match(heading))
+        return nil unless adds_up?(rows.drop(day_rows), day_total)
+        day_total = total
+        day_rows = rows.size
+
+        m = HEADING.match(repaired_heading(heading, shape))
         return nil unless m
         date = safe_date(m[3].to_i, DocumentFile::StatementParser::MONTHS.index(m[2].downcase[0, 3]) + 1, m[1].to_i)
         return nil unless date
         headings += 1
-      elsif (m = ROW.match(text))
+      elsif (m = ROW.match(day_total ? text.sub(MISREAD_SIX, "6") : text))
         # A row before any heading ("Today", or a date printed below its row)
         # is a layout this parser does not read.
         return nil unless date
@@ -96,6 +113,7 @@ class DocumentFile::TransactionHistoryParser
       end
     end
 
+    return nil unless adds_up?(rows.drop(day_rows), day_total)
     return nil if headings < MIN_HEADINGS || rows.size < MIN_ROWS
     signs = rows.map { |row| row[:sign] }.uniq
     return nil unless signs.include?("-") && !(signs.include?("+") && signs.include?(nil))
@@ -104,13 +122,27 @@ class DocumentFile::TransactionHistoryParser
     transactions = rows.map { |row| to_transaction(row) }
     DocumentFile::StatementParser::Result.new(
       transactions: transactions,
-      opening_balance: balance && balance - rows.sum { |row| row[:sign] == "-" ? -row[:amount] : row[:amount] },
+      opening_balance: balance && balance - rows.sum { |row| signed(row) },
       closing_balance: balance,
       period: { start_date: dates.first.iso8601, end_date: dates.last.iso8601 }
     )
   end
 
   private
+    # A heading without the day's total printed at its end, and that total; any other line and nil.
+    def heading_and_total(text)
+      row = ROW.match(text)
+      return [ text, nil ] unless row && row[1].strip.match?(HEADING_SHAPE)
+
+      total = row[3].delete(",").to_d
+      [ row[1].strip, row[2] == "-" ? -total : total ]
+    end
+
+    # Whether a day's rows make the total on its heading; true when it prints none.
+    def adds_up?(rows, total) = total.nil? || rows.sum { |row| signed(row) } == total
+
+    def signed(row) = row[:sign] == "-" ? -row[:amount] : row[:amount]
+
     # The amount printed under the most trusted balance label. Labels and
     # amounts are paired in order; when their counts differ, only a lone
     # amount is safe to read.
@@ -139,7 +171,7 @@ class DocumentFile::TransactionHistoryParser
     def to_transaction(row)
       {
         date: row[:date].iso8601,
-        amount: (row[:sign] == "-" ? -row[:amount] : row[:amount]).to_f,
+        amount: signed(row).to_f,
         name: row[:name].presence&.truncate(255) || "Statement entry",
         category: nil,
         notes: nil

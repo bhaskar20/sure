@@ -13,6 +13,10 @@ class PdfImport::Enricher
   MAX_TEXT_CHARS = 60_000
   MAX_NAME_LENGTH = 80
   BALANCE_TOLERANCE = BigDecimal("0.01")
+  # What a card can still spend, which its header prints like a balance.
+  SPENDABLE_LABEL = /available\s+(?:balance|credit|limit)|credit\s+limit/i
+  OWED_LABEL = /balance|outstanding|owed|due|payment/i
+  PRINTED_AMOUNT = /\d[\d,]*\.\d{2}(?!\d)/
   CARD_FIELDS = Ai::Generations::FillStatementGaps::CARD_FIELDS
 
   # cancelled: the job's Stop check, passed to each generation.
@@ -173,8 +177,8 @@ class PdfImport::Enricher
       known_closing = data["closing_balance"]&.to_d
       return [] if known_opening && known_closing
 
-      opening = known_opening || printed_number(answer["opening_balance"])
-      closing = known_closing || printed_number(answer["closing_balance"])
+      opening = known_opening || printed_balance(answer["opening_balance"])
+      closing = known_closing || printed_balance(answer["closing_balance"])
       rows = Array(data["transactions"])
 
       if rows.any?
@@ -261,6 +265,27 @@ class PdfImport::Enricher
     rescue StandardError => e
       log_failure(step, e)
       nil
+    end
+
+    # A balance the model reported: printed, and on a card not the credit still available.
+    def printed_balance(value)
+      number = printed_number(value)
+      number unless number && liability? && spendable_amounts.include?(number.abs)
+    end
+
+    # The amounts printed beside or on the line below a card's available credit and limit, unless
+    # that line also labels something owed.
+    def spendable_amounts
+      @spendable_amounts ||= begin
+        lines = text.lines.map(&:strip).reject(&:empty?)
+        lines.each_with_index.flat_map do |line, i|
+          next [] unless line.match?(SPENDABLE_LABEL) && !line.gsub(SPENDABLE_LABEL, "").match?(OWED_LABEL)
+
+          amounts = line.scan(PRINTED_AMOUNT)
+          amounts = lines[i + 1, 2].lazy.map { _1.scan(PRINTED_AMOUNT) }.find(&:any?) || [] if amounts.empty?
+          amounts.map { _1.delete(",").to_d }
+        end.to_set
+      end
     end
 
     # A number the model reported, when the document prints it ("23,974.01",

@@ -70,6 +70,14 @@ class PdfImport::EnricherTest < ActiveSupport::TestCase
     assert_equal 2588.0, data["closing_balance"]
   end
 
+  test "a card's available credit is not taken for what is owed" do
+    @import.update!(document_type: "credit_card_statement")
+    DocumentFile.any_instance.stubs(:text_pages).returns([ HISTORY_TEXT.sub("Ledger Balance        ", "Credit Limit          ") ])
+    answers(statement_gaps: { "closing_balance" => 1234.56 })
+
+    assert_nil enrich(rows: [ -12.0, 2500.0 ])["closing_balance"]
+  end
+
   test "never asks for what the rules already read" do
     requests = answers(statement_gaps: { account_name: nil })
 
