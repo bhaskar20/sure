@@ -539,6 +539,18 @@ class PdfImportTest < ActiveSupport::TestCase
     assert_equal [ "USD" ], import.rows.pluck(:currency)
   end
 
+  test "rows of a multi-currency statement keep their own section's currency" do
+    import = statement_import(document_type: "bank_statement", last4: nil)
+    import.update!(extracted_data: { "currency" => "SGD", "transactions" => [
+      { "date" => "2026-11-02", "amount" => -9.0, "name" => "Coffee", "currency" => "SGD" },
+      { "date" => "2026-11-03", "amount" => -600.0, "name" => "Remittance", "currency" => "USD" }
+    ] })
+
+    import.generate_rows_from_extracted_data
+
+    assert_equal %w[SGD USD], import.rows.order(:source_row_number).pluck(:currency)
+  end
+
   test "rows fall back to the account's currency when the statement printed none" do
     @import.family.update!(currency: "SGD")
     import = statement_import(document_type: "bank_statement", last4: nil)

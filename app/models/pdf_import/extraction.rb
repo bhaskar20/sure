@@ -38,6 +38,7 @@ class PdfImport::Extraction
       Rails.logger.info("PdfImport #{pdf_import.id}: rule-based parser read #{parsed.transactions.size} rows")
       data = {
         transactions: parsed.transactions,
+        currency: parsed.transactions.first[:currency],
         period: parsed.period,
         opening_balance: parsed.opening_balance&.to_f,
         closing_balance: parsed.closing_balance&.to_f
