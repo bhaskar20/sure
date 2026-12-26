@@ -112,7 +112,7 @@ class AiPromptsTest < ActiveSupport::TestCase
     # extract_pdf's generations each run their own folder; a route entry's prompt doesn't name them.
     used += [ Ai::Generations::ReadPdf, Ai::Generations::ExtractBankStatement, Ai::Generations::ExtractInvestmentStatement,
               Ai::Generations::ExtractBalanceStatement, Ai::Generations::ExtractPaymentDocument,
-              Ai::Generations::InferCsvColumns,
+              Ai::Generations::InferCsvColumns, Ai::Generations::FillCsvRows,
               Ai::Generations::ExtractStatementOverview,
               Ai::Generations::FillStatementGaps,
               Ai::Generations::CleanTransactionNames, Ai::Generations::ReviewStatementLines ].map(&:prompt_key)

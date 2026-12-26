@@ -13,6 +13,7 @@ class Import::ColumnInference
   FIELD_DESCRIPTIONS = {
     "date" => "the transaction or trade date",
     "amount" => "the money amount of the row",
+    "inflow" => "the money-in column, only when money in and money out have a column each (`amount` is then the money-out column)",
     "name" => "the description, payee or merchant",
     "category" => "a category the file assigns",
     "tags" => "tags or labels",
@@ -138,10 +139,11 @@ class Import::ColumnInference
       Ai::Generations::InferCsvColumns.new(lines: sample_lines, fields: fields, kind: KINDS.fetch(import.type), family: import.family)
     end
 
-    # A transaction import's type column only says which rows are money in (custom_column).
+    # For transactions, the columns that tell money in from money out: a type column
+    # (custom_column), or a column of its own for money in (split_columns).
     def fields
       keys = import.column_keys.map(&:to_s)
-      keys << "entity_type" if import.is_a?(TransactionImport)
+      keys += %w[entity_type inflow] if import.is_a?(TransactionImport)
       FIELD_DESCRIPTIONS.slice(*keys)
     end
 
@@ -159,7 +161,12 @@ class Import::ColumnInference
       labels = labels_from(value[:columns] || {}, table.headers.compact)
       return {} if labels.empty?
 
-      labels.merge(rows_to_skip:, **value.slice(:date_format, :number_format).compact, **sign_attributes(value, labels, table))
+      signs = sign_attributes(value, labels, table)
+      # One of two amount columns alone would import only half of the money moved.
+      labels = labels.except(:amount_col_label, :inflow_col_label) if value[:amount_sign] == "split_columns" && signs.empty?
+      return {} if labels.empty?
+
+      labels.merge(rows_to_skip:, **value.slice(:date_format, :number_format).compact, **signs)
     end
 
     # Parsed headers keep a BOM and the file's own spacing, which the model's answer doesn't, so
@@ -182,6 +189,9 @@ class Import::ColumnInference
       case value[:amount_sign]
       when "inflows_positive", "inflows_negative"
         { amount_type_strategy: "signed_amount", signage_convention: value[:amount_sign] }
+      when "split_columns"
+        columns = labels.values_at(:amount_col_label, :inflow_col_label)
+        columns.all? && columns.uniq.many? ? { amount_type_strategy: "split_columns" } : {}
       when "type_column"
         inflow = inflow_value(value[:inflow_value], labels[:entity_type_col_label], table)
         return {} unless inflow

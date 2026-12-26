@@ -1,0 +1,9 @@
+Most rows of the file write dates as <%= date_format %> (strftime).
+<% columns.except("inflow", "type").each do |field, header| %>The `<%= field %>` is usually in the column "<%= header.to_s.squish %>".
+<% end %><% case signs when "inflows_positive" %>Positive amounts are money in, negative amounts money out.
+<% when "inflows_negative" %>Positive amounts are money out, negative amounts money in.
+<% when "split_columns" %>That column holds money out; the column "<%= columns["inflow"].to_s.squish %>" holds money in.
+<% when "custom_column" %>The column "<%= columns["type"].to_s.squish %>" shows the direction: "<%= type_value.first %>" is money <%= type_value.last %>, any other value the opposite.
+<% end %>
+Rows:
+<%= lines.join("\n") %>

@@ -17,6 +17,8 @@ Return:
   - `type_column`: amounts are all positive and another column says which direction each row is. Then set
     `columns.entity_type` to that column and `inflow_value` to the value in it that marks money received
     (for example "CR" or "Credit").
+  - `split_columns`: money out and money in have a column each (debit and credit, withdrawals and deposits).
+    Then set `columns.amount` to the money-out column and `columns.inflow` to the money-in column.
 - `inflow_value`: as above, else null.
 - `confidence`: 0 to 1, how sure you are of the mapping as a whole.
 

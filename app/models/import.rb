@@ -92,7 +92,15 @@ class Import < ApplicationRecord
     MAX_CSV_SIZE
   end
 
-  AMOUNT_TYPE_STRATEGIES = %w[signed_amount custom_column].freeze
+  # split_columns: amount_col_label holds money out and inflow_col_label money in.
+  AMOUNT_TYPE_STRATEGIES = %w[signed_amount custom_column split_columns].freeze
+
+  # What a row is read with: changing any of it ends the row filling under way (Import::RowFill).
+  ROW_SETTINGS = %w[
+    raw_file_str col_sep rows_to_skip date_format number_format signage_convention amount_type_strategy
+    amount_type_identifier_value amount_type_inflow_value date_col_label amount_col_label inflow_col_label
+    entity_type_col_label price_col_label
+  ].freeze
 
   belongs_to :family
   belongs_to :account, optional: true
@@ -107,6 +115,8 @@ class Import < ApplicationRecord
   before_save :strip_null_bytes_from_raw_file_str
   # A claim's kind lasts only as long as the claim: every write that leaves `importing` ends it.
   before_save { self.claim = nil unless importing? }
+  before_save { self.inflow_col_label = nil unless split_amount_columns? }
+  before_save { self.row_fill = {} if changed.intersect?(ROW_SETTINGS) }
   normalizes :client_chunk_id, with: ->(value) { value.strip.presence }
 
   scope :ordered, -> { order(created_at: :desc) }
@@ -138,6 +148,7 @@ class Import < ApplicationRecord
   validates :client_chunk_id, length: { maximum: 255 }, allow_blank: true
   validates :checksum, length: { is: 64 }, allow_blank: true
   validate :custom_column_import_requires_identifier
+  validate :split_columns_are_two_columns
   validates :rows_to_skip, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
   validate :account_belongs_to_family
   validate :import_session_belongs_to_family
@@ -513,7 +524,7 @@ class Import < ApplicationRecord
         ticker: csv_value(row, ticker_col_label, "ticker").to_s,
         exchange_operating_mic: csv_value(row, exchange_operating_mic_col_label, "exchange_operating_mic").to_s,
         price: sanitize_number(csv_value(row, price_col_label, "price")).to_s,
-        amount: sanitize_number(csv_value(row, amount_col_label, *csv_fallback_headers(:amount, "amount", "balance")), parentheses_negative: amount_type_strategy != "custom_column").to_s,
+        amount: csv_amount(row).to_s,
         currency: (csv_value(row, currency_col_label, "currency") || default_currency).to_s,
         name: (csv_value(row, name_col_label, "name") || default_row_name).to_s,
         category: csv_value(row, category_col_label, "category").to_s,
@@ -674,16 +685,36 @@ class Import < ApplicationRecord
     update!(template_attributes(import_template))
   end
 
+  def split_amount_columns?
+    amount_type_strategy == "split_columns"
+  end
+
+  # The numbers `value` can be read as: in the import's own format, or in the others when that one
+  # doesn't fit. A value written with decimals isn't read as a whole number ("12.50" as 1250).
+  def number_readings(value)
+    own = sanitize_number(value, parentheses_negative: true)
+    return [ own ] if own.present?
+
+    readings = NUMBER_FORMATS.values.map { sanitize_number(value, parentheses_negative: true, format: _1) }.compact_blank.uniq
+    value.to_s.match?(/[.,]\d{1,2}\D*\z/) ? readings.select { _1.include?(".") } : readings
+  end
+
   def template_attributes(import_template)
+    # Whether amounts come from one column or two goes with the column labels.
+    strategy = if import_template.split_amount_columns? then "split_columns"
+    elsif split_amount_columns? then "signed_amount"
+    else amount_type_strategy
+    end
+
     import_template.attributes.slice(
-      "date_col_label", "amount_col_label", "name_col_label",
+      "date_col_label", "amount_col_label", "inflow_col_label", "name_col_label",
       "category_col_label", "tags_col_label", "account_col_label",
       "qty_col_label", "ticker_col_label", "price_col_label",
       "entity_type_col_label", "notes_col_label", "currency_col_label",
       "date_format", "signage_convention", "number_format",
       "exchange_operating_mic_col_label",
       "rows_to_skip"
-    )
+    ).merge("amount_type_strategy" => strategy)
   end
 
   # Returns date formats that can successfully parse the file's date samples,
@@ -810,6 +841,50 @@ class Import < ApplicationRecord
       nil
     end
 
+    def csv_amount(row)
+      return split_csv_amount(row) if split_amount_columns?
+
+      sanitize_number(csv_value(row, amount_col_label, *csv_fallback_headers(:amount, "amount", "balance")),
+                      parentheses_negative: amount_type_strategy != "custom_column")
+    end
+
+    # What exports write in an amount column that has no value for the row.
+    EMPTY_AMOUNT = %r{\A(?:[^[:alnum:]]*|n/?a|null|nil|none)\z}i
+
+    # A word beside an amount: more than a currency code.
+    WORD = /[[:alpha:]]{4,}/
+
+    # Money in less money out, blank when neither column has a number. Text in a column, or a cell
+    # past the last header, means a stray comma shifted the row, which is then left blank too: one
+    # column's number may be the other's.
+    def split_csv_amount(row)
+      cells = [ inflow_col_label, amount_col_label ].map { csv_value(row, _1) }
+      numbers = cells.map { sanitize_number(_1, parentheses_negative: true) }
+      return "" if numbers.all?(&:blank?) || overflowing?(row)
+      return "" if cells.zip(numbers).any? { |cell, number| !cell.to_s.match?(EMPTY_AMOUNT) && (number.blank? || cell.match?(WORD)) }
+
+      inflow, outflow = numbers.map(&:to_d)
+      (inflow - outflow * outflow_column_sign).to_s("F")
+    end
+
+    # Whether the row has a value past the last header, unless most rows do: then the header is short.
+    def overflowing?(row)
+      overflow = ->(cells) { cells.any? { |header, value| header.nil? && value.present? } }
+      return false unless overflow.call(row)
+
+      @short_header = csv_rows.count(&overflow) * 2 > csv_rows.size if @short_header.nil?
+      !@short_header
+    end
+
+    # Some files also write money out with a minus sign. The column's usual sign decides, so the odd
+    # value with the other one, a reversal, still counts against the rest.
+    def outflow_column_sign
+      @outflow_column_sign ||= begin
+        numbers = csv_rows.map { sanitize_number(csv_value(_1, amount_col_label), parentheses_negative: true).to_d }
+        numbers.count(&:negative?) > numbers.count(&:positive?) ? -1 : 1
+      end
+    end
+
     def header_for(candidate)
       return if candidate.blank?
 
@@ -866,10 +941,8 @@ class Import < ApplicationRecord
     # parentheses_negative: read accounting notation, "(1,234.56)", as a negative
     # amount. Only pass it for a column that is itself the signed value; magnitude
     # columns (custom-column type strategy, YNAB Inflow/Outflow) stay unsigned.
-    def sanitize_number(value, parentheses_negative: false)
+    def sanitize_number(value, parentheses_negative: false, format: NUMBER_FORMATS[number_format])
       return "" if value.nil?
-
-      format = NUMBER_FORMATS[number_format]
       return "" unless format
 
       # First, normalize spaces and remove any characters that aren't numbers, delimiters, separators, or minus signs
@@ -932,6 +1005,13 @@ class Import < ApplicationRecord
       if amount_type_inflow_value.blank?
         errors.add(:base, I18n.t("imports.errors.custom_column_requires_inflow"))
       end
+    end
+
+    def split_columns_are_two_columns
+      return unless split_amount_columns?
+      return if inflow_col_label.present? && inflow_col_label != amount_col_label
+
+      errors.add(:base, I18n.t("imports.errors.split_columns_requires_two"))
     end
 
     # Common encodings to try when UTF-8 detection fails

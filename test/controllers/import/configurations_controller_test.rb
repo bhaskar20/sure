@@ -190,6 +190,22 @@ class Import::ConfigurationsControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ "12.34", "Dividend" ], import.rows.sole.values_at(:amount, :entity_type)
   end
 
+  test "saving two amount columns generates rows and asks about the ones that can't be read" do
+    use_ai_routes(extract_pdf: %w[gpu/qwen3-8b])
+    @import.update!(raw_file_str: "Date,Out,In\n2024-01-01,5,\n2 January 2024,,7\n", col_sep: ",")
+
+    assert_enqueued_with(job: FillCsvRowsJob) do
+      patch import_configuration_url(@import), params: { import: {
+        date_col_label: "Date", date_format: "%Y-%m-%d", number_format: "1,234.56",
+        amount_type_strategy: "split_columns", amount_col_label: "Out", inflow_col_label: "In"
+      } }
+    end
+
+    assert_redirected_to import_clean_url(@import)
+    assert_equal [ 5, -7 ], @import.reload.rows.ordered.map(&:signed_amount)
+    assert_equal "pending", @import.row_fill["status"]
+  end
+
   private
     def inference(state)
       @import.update_columns(raw_file_str: file_fixture("imports/valid.csv").read, column_inference: state)

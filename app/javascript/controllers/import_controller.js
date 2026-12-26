@@ -10,6 +10,7 @@ export default class extends Controller {
   static targets = [
     "signedAmountFieldset",
     "customColumnFieldset",
+    "splitColumnsFieldset",
     "amountTypeValue",
     "amountTypeInflowValue",
     "amountTypeStrategySelect",
@@ -31,7 +32,7 @@ export default class extends Controller {
     const amountTypeStrategy = event.target.value;
 
     if (amountTypeStrategy === "custom_column") {
-      this.#enableCustomColumnFieldset();
+      this.#enableFieldset(this.customColumnFieldsetTarget);
 
       if (this.amountTypeColumnKeyValue) {
         this.#showAmountTypeValueTargets(this.amountTypeColumnKeyValue);
@@ -42,7 +43,11 @@ export default class extends Controller {
     }
 
     if (amountTypeStrategy === "signed_amount") {
-      this.#enableSignedAmountFieldset();
+      this.#enableFieldset(this.signedAmountFieldsetTarget);
+    }
+
+    if (amountTypeStrategy === "split_columns") {
+      this.#enableFieldset(this.splitColumnsFieldsetTarget);
     }
   }
 
@@ -132,46 +137,24 @@ export default class extends Controller {
     return [...new Set(values)];
   }
 
-  #enableCustomColumnFieldset() {
-    this.customColumnFieldsetTarget.classList.remove("hidden");
-    this.signedAmountFieldsetTarget.classList.add("hidden");
-
-    // Set required on custom column fields
-    this.customColumnFieldsetTarget
-      .querySelectorAll("select, input")
-      .forEach((field) => {
-        field.setAttribute("required", "");
+  // Shows one strategy's fields, and requires only those.
+  #enableFieldset(enabled) {
+    [
+      this.signedAmountFieldsetTarget,
+      this.customColumnFieldsetTarget,
+      this.splitColumnsFieldsetTarget,
+    ].forEach((fieldset) => {
+      fieldset.classList.toggle("hidden", fieldset !== enabled);
+      fieldset.querySelectorAll("select, input").forEach((field) => {
+        field.toggleAttribute("required", fieldset === enabled);
       });
+    });
 
-    // Remove required from signed amount fields
-    this.signedAmountFieldsetTarget
-      .querySelectorAll("select, input")
-      .forEach((field) => {
-        field.removeAttribute("required");
-      });
-  }
+    if (enabled === this.customColumnFieldsetTarget) return;
 
-  #enableSignedAmountFieldset() {
-    this.customColumnFieldsetTarget.classList.add("hidden");
-    this.signedAmountFieldsetTarget.classList.remove("hidden");
-
-    // Hide the inflow value targets when using signed amount strategy
     this.amountTypeValueTarget.classList.add("hidden");
     this.amountTypeValueTarget.classList.remove("flex");
     this.amountTypeInflowValueTarget.classList.add("hidden");
     this.amountTypeInflowValueTarget.classList.remove("flex");
-    // Remove required from custom column fields
-    this.customColumnFieldsetTarget
-      .querySelectorAll("select, input")
-      .forEach((field) => {
-        field.removeAttribute("required");
-      });
-
-    // Set required on signed amount fields
-    this.signedAmountFieldsetTarget
-      .querySelectorAll("select, input")
-      .forEach((field) => {
-        field.setAttribute("required", "");
-      });
   }
 }

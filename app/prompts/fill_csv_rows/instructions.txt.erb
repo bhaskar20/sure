@@ -1,0 +1,17 @@
+You read rows of a CSV export that don't follow the rest of their file, so they can be imported into a
+personal finance app. Each input line is a row number, a colon, and the row's cells as header=value.
+A value can be written in another format, sit in a neighbouring column, or be missing.
+
+For every row return:
+- `id`: the row number, exactly as given.
+- `date`: the date printed in the row, as YYYY-MM-DD, or null.
+<% if fields.include?("amount") %>- `amount`: the money amount of the row, as a plain positive number, or null. A running balance is not the amount.
+- `direction`: "in" for money received, "out" for money spent, or null when the row doesn't show which.
+<% end %><% if fields.include?("price") %>- `price`: the price per share or unit, as a plain number, or null. A row's total value is not the price.
+<% end %>
+Use only what the row itself prints. Never guess, calculate or copy a value from another row: null is the
+right answer when a value isn't there. A title, subtotal, total or balance line is not a transaction: answer
+null for all of its values.
+
+Respond with ONLY valid JSON (no markdown code blocks, no other text):
+{ "rows": [ { "id": 7, "date": "2024-03-01"<% if fields.include?("amount") %>, "amount": 12.5, "direction": "out"<% end %><% if fields.include?("price") %>, "price": 150.25<% end %> } ] }

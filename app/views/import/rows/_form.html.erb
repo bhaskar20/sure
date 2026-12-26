@@ -3,6 +3,7 @@
 <% keys = review_column_keys(row.import) %>
 <div style="grid-template-columns: repeat(<%= keys.count %>, minmax(150px, 1fr));" class="first:rounded-tl-lg first:rounded-tr-lg last:rounded-bl-lg last:rounded-br-lg grid divide-x divide-alpha-black-200 theme-dark:divide-alpha-white-200 group">
   <% keys.each_with_index do |key, idx| %>
+    <% ai_filled = row.ai_filled.include?(key.to_s) %>
     <%= turbo_frame_tag dom_id(row, key), title: row.valid? ? nil : row.errors.full_messages.join(", ") do %>
       <%= form_with(
             model: [row.import, row],
@@ -37,7 +38,10 @@
                   ],
                   disabled: row.import.complete? %>
           <% else %>
+          <%= hidden_field_tag "shown[#{key}]", row[key], id: nil %>
           <%= form.text_field key,
+                title: (t("import.cleans.show.ai_filled_cell") if ai_filled),
+                "aria-describedby": (dom_id(row, "#{key}_ai_filled") if ai_filled),
                 "data-auto-submit-form-target": "auto",
                 "data-action": "focus->mobile-cell-interaction#highlightCell blur->mobile-cell-interaction#unhighlightCell touchstart->mobile-cell-interaction#handleCellTouch",
                 "data-mobile-cell-interaction-target": "field",
@@ -46,6 +50,7 @@
                   idx == 0 ? "group-first:rounded-tl-lg group-last:rounded-bl-lg" : "",
                   idx == keys.count - 1 ? "group-first:rounded-tr-lg group-last:rounded-br-lg" : "",
                   "focus:outline-none focus:z-10 relative",
+                  ("pr-9" if ai_filled),
                 ],
                 disabled: row.import.complete? %>
           <% end %>
@@ -61,6 +66,13 @@
                  data-mobile-cell-interaction-target="errorTooltip">
               <%= row.errors[key].join(", ") %>
             </div>
+          <% end %>
+
+          <% if ai_filled %>
+            <span class="absolute right-2 top-1/2 -translate-y-1/2 z-10 pointer-events-none">
+              <%= icon "sparkles", size: "sm" %>
+              <span id="<%= dom_id(row, "#{key}_ai_filled") %>" class="sr-only"><%= t("import.cleans.show.ai_filled_cell") %></span>
+            </span>
           <% end %>
 
           <div class="absolute inset-0 bg-gray-tint-5 pointer-events-none opacity-0 transition-opacity duration-150 ease-in-out z-0" data-mobile-cell-interaction-target="highlight"></div>

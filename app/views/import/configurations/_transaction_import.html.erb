@@ -64,6 +64,21 @@
     </div>
   <% end %>
 
+  <%# Split Columns Configuration: the amount column above holds money out %>
+  <%= tag.fieldset data: { import_target: "splitColumnsFieldset" },
+                   class: @import.split_amount_columns? ? "block" : "hidden" do %>
+    <div class="space-y-2">
+      <p class="text-sm text-secondary"><%= t(".split_columns_hint") %></p>
+      <div class="flex items-center gap-2">
+        <span class="text-sm shrink-0 text-secondary">↪</span>
+        <%= form.select :inflow_col_label,
+                        import.csv_headers,
+                        { label: t(".inflow_label"), prompt: t(".select_column") },
+                        required: @import.split_amount_columns? %>
+      </div>
+    </div>
+  <% end %>
+
   <%# Custom Column Configuration %>
   <%= tag.fieldset data: { import_target: "customColumnFieldset" },
                    class: @import.amount_type_strategy == "custom_column" ? "block" : "hidden" do %>

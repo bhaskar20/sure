@@ -7,7 +7,7 @@ class Ai::Generations::InferCsvColumns < Ai::Generation
   prompt "infer_csv_columns"
   schema_name "csv_columns"
 
-  AMOUNT_SIGNS = %w[inflows_positive inflows_negative type_column].freeze
+  AMOUNT_SIGNS = %w[inflows_positive inflows_negative type_column split_columns].freeze
   DATE_FORMATS = (Family::DATE_FORMATS + Import::CSV_ONLY_DATE_FORMATS).map(&:last).freeze
   NULLABLE = { type: %w[string null] }.freeze
 

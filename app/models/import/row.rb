@@ -48,8 +48,12 @@ class Import::Row < ApplicationRecord
     end
   end
 
-  def update_and_sync(params)
-    assign_attributes(params)
+  # shown: the cells' values as the page displayed them. A cell submits on blur even when nobody
+  # changed it, and one filled in since (Import::RowFill) mustn't be set back to what it showed.
+  # Load the row under the import's lock, so ai_filled is what the filling last saved.
+  def update_and_sync(params, shown = {})
+    assign_attributes(params.to_h.reject { |key, value| ai_filled.include?(key.to_s) && shown.key?(key.to_s) && shown[key.to_s].to_s == value.to_s })
+    self.ai_filled -= changed   # a cell the user changed is theirs
     save!(validate: false)
     import.sync_mappings
   end
@@ -176,6 +180,8 @@ class Import::Row < ApplicationRecord
     def apply_transaction_signage_convention(value)
       if import.amount_type_strategy == "signed_amount"
         value * (import.signage_convention == "inflows_positive" ? -1 : 1)
+      elsif import.split_amount_columns?
+        -value
       elsif import.amount_type_strategy == "custom_column"
         legacy_identifier = import.amount_type_inflow_value
         selected_identifier =

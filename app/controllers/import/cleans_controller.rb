@@ -5,6 +5,11 @@ class Import::CleansController < ApplicationController
   before_action :set_import
 
   def show
+    # A poll for the banner alone: the page around it validates and renders every row.
+    if turbo_frame_request_id == helpers.dom_id(@import, :row_fill)
+      return render partial: "import/cleans/row_fill", locals: { import: @import }
+    end
+
     unless @import.configured?
       redirect_path = @import.is_a?(PdfImport) ? import_path(@import) : import_configuration_path(@import)
       return redirect_to redirect_path, alert: t(".not_configured")
@@ -14,6 +19,11 @@ class Import::CleansController < ApplicationController
 
     if params[:view] == "errors"
       rows = rows.reject { |row| row.valid? }
+    elsif params[:view] == "filled"
+      # Editing a filled cell unmarks it, so a reload can find none left.
+      return redirect_to(import_clean_path(@import)) if rows.none? { |row| row.ai_filled.any? }
+
+      rows = rows.select { |row| row.ai_filled.any? }
     end
 
     @pagy, @rows = pagy_array(rows, limit: params[:per_page] || "10")

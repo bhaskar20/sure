@@ -2,6 +2,11 @@ class Import::RowsController < ApplicationController
   include ViewableImports
   include ImportGuestGuardable
 
+  ROW_FIELDS = %i[
+    type account date qty ticker price amount currency name category tags entity_type notes
+    category_color category_classification category_parent category_icon
+  ].freeze
+
   before_action :set_import_row
   before_action :require_import_editable!, only: :update
 
@@ -13,7 +18,7 @@ class Import::RowsController < ApplicationController
       if @import.configuration_locked?
         locked = true
       else
-        @row.update_and_sync(row_params.merge(counterparty_params))
+        @row.reload.update_and_sync(row_params.merge(counterparty_params), shown_params)
       end
     end
     return redirect_to(import_path(@import), alert: t("imports.configuration_locked")) if locked
@@ -26,7 +31,11 @@ class Import::RowsController < ApplicationController
 
   private
     def row_params
-      params.require(:import_row).permit(:type, :account, :date, :qty, :ticker, :price, :amount, :currency, :name, :category, :tags, :entity_type, :notes, :category_color, :category_classification, :category_parent, :category_icon)
+      params.require(:import_row).permit(ROW_FIELDS)
+    end
+
+    def shown_params
+      params.permit(shown: ROW_FIELDS)[:shown].to_h
     end
 
     # The Counterparty column is a preview feature of statement imports. An
