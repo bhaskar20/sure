@@ -219,6 +219,16 @@ class Import::ConfigurationsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "applying a template takes how it tells money in from money out" do
+    template_and_import do |import|
+      import.suggested_template.update!(amount_type_strategy: "custom_column", entity_type_col_label: "Category", amount_type_identifier_value: "Food", amount_type_inflow_value: "inflows_negative")
+
+      put apply_template_import_url(import)
+
+      assert_equal 7, Import.find(import.id).rows.sole.signed_amount
+    end
+  end
+
   test "applying a template before any rows exist makes none" do
     template_and_import do |import|
       import.clear_rows!

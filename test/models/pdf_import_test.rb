@@ -265,6 +265,17 @@ class PdfImportTest < ActiveSupport::TestCase
     assert_not import.attach_document_to_match!, "it is attached once"
   end
 
+  test "a receipt whose purchase arrives before it is published waits for the user to attach it" do
+    account = accounts(:depository)
+    import = payment_import("receipt", account, "counterparty" => "Hardware Store", "document_date" => "2024-03-12", "amount" => 42.5)
+    synced = account.entries.create!(date: Date.new(2024, 3, 13), name: "OTHER SHOP", amount: 42.5, currency: "USD", entryable: Transaction.new)
+
+    import.import!
+
+    assert_empty synced.entryable.reload.attachments
+    assert_equal synced, import.match_awaiting_document
+  end
+
   test "a bill becomes one row and publishing declares it, with or without an account, and reverting removes it" do
     import = imports(:pdf)
     import.update!(document_type: "bill", date_format: "%Y-%m-%d", extracted_data: { "document" => {

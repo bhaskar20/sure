@@ -7,7 +7,7 @@ class PdfImports::DocumentAttachmentsControllerTest < ActionDispatch::Integratio
     @import = imports(:pdf)
     @import.pdf_file.attach(io: StringIO.new("%PDF-1.4 receipt"), filename: "receipt.pdf", content_type: "application/pdf")
     @import.update!(document_type: "receipt", status: :complete, account: @entry.account, ai_summary: "A receipt")
-    @entry.update_columns(reconciled_at: Time.current, reconciled_by_import_id: @import.id)
+    @import.send(:reconcile_entries!, [ @entry ])
   end
 
   test "the import page offers the match, and attaching it ends the offer" do
@@ -20,6 +20,22 @@ class PdfImports::DocumentAttachmentsControllerTest < ActionDispatch::Integratio
     assert_equal [ "receipt.pdf" ], @entry.entryable.reload.attachments.map { _1.filename.to_s }
     get import_path(@import)
     assert_select "form[action=?]", pdf_import_document_attachment_path(@import), count: 0
+  end
+
+  test "a name Active Storage changes is attached once" do
+    PdfImport.any_instance.stubs(:pdf_filename).returns("Receipt $42.50.pdf")
+
+    2.times { post pdf_import_document_attachment_path(@import) }
+
+    assert_equal 1, @entry.entryable.reload.attachments.size
+  end
+
+  test "a statement that matches the transaction later doesn't end the offer" do
+    @entry.update_columns(reconciled_by_import_id: imports(:pdf_with_rows).id)
+
+    post pdf_import_document_attachment_path(@import)
+
+    assert_equal 1, @entry.entryable.reload.attachments.size
   end
 
   test "someone who may not annotate the account can't attach to it" do

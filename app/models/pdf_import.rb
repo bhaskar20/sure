@@ -254,7 +254,7 @@ class PdfImport < Import
 
       PdfImport::CardCredits.new(account: account, transactions: new_transactions).apply! if account.credit_card?
       Transaction.import!(new_transactions, recursive: true) if new_transactions.any?
-      attach_document!(Transaction.where(id: new_transactions.map(&:id)) + reconciled_now.map(&:entryable)) if payment_document?
+      attach_document!(Transaction.where(id: new_transactions.map(&:id))) if payment_document? # a match waits for the user: match_awaiting_document
       reconcile_entries!(reconciled_now, at: reconciled_at)
       link_counterparts!(to_link)
       learn_identifiers!(to_learn)
@@ -540,8 +540,9 @@ class PdfImport < Import
   def match_awaiting_document
     return unless payment_document? && complete?
 
-    entry = Entry.where(reconciled_by_import_id: id, entryable_type: "Transaction").where.not(id: entries.select(:id)).first
-    entry if entry && entry.entryable.attachments.none? { _1.filename.to_s == pdf_filename }
+    # From this import's own record: a later statement takes over the entry's reconciliation mark.
+    entry = Entry.where(id: extraction_dependencies, account_id:, entryable_type: "Transaction").where.not(id: entries.select(:id)).first
+    entry if entry && !document_attached?(entry.entryable)
   end
 
   # True once the PDF is on the transaction it matched.
@@ -1226,6 +1227,12 @@ class PdfImport < Import
         "notes" => notes.to_s, "category" => "" }
     end
 
+    # Active Storage replaces some characters of a name when it reads it back.
+    def document_attached?(transaction)
+      name = ActiveStorage::Filename.new(pdf_filename.to_s).to_s
+      transaction.attachments.any? { _1.filename.to_s == name }
+    end
+
     # The uploaded PDF on each transaction, once: a receipt or payslip is the payment's evidence.
     def attach_document!(transactions)
       content, filename = pdf_file_content, pdf_filename
@@ -1233,7 +1240,7 @@ class PdfImport < Import
 
       transactions.compact.each do |transaction|
         next unless transaction.is_a?(Transaction)
-        next if transaction.attachments.any? { _1.filename.to_s == filename }
+        next if document_attached?(transaction)
         next if transaction.attachments.size >= Transaction::MAX_ATTACHMENTS_PER_TRANSACTION
 
         transaction.attachments.attach(io: StringIO.new(content), filename:, content_type: "application/pdf")
