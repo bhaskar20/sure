@@ -50,6 +50,7 @@ class PdfImport::InvestmentRows
           price: (security_trade ? trade["price"].to_d : 0).to_s,
           amount: trade["amount"].to_d.abs.to_s,
           name: trade_name(trade, label),
+          source_page: trade["page"],
           currency: currency
         }
       end
@@ -80,6 +81,7 @@ class PdfImport::InvestmentRows
           price: price.to_s,
           amount: (difference.abs * price).round(2).to_s,
           name: I18n.t("imports.pdf_import.investment.adjustment_name", name: holding["name"].presence || ticker),
+          source_page: holding["page"],
           currency: currency
         }
       end

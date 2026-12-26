@@ -449,6 +449,7 @@ class PdfImport < Import
     # String keys: every reader here digs with strings, and jsonb keeps the hash as assigned
     # until the record is reloaded.
     data = extraction.data
+    data = data.merge("transactions" => PdfImport::SourcePages.new(pdf_reading.text_pages).call(data["transactions"])) if data["transactions"].present?
     return unless with_claim(reread_token) { update!(extracted_data: data, **extraction.attributes) }
     return unless with_claim(reread_token) { sync_statement_metadata_from_extracted_data(data); true }
 
@@ -560,6 +561,8 @@ class PdfImport < Import
   # The checks a kept extraction failed, for the review flag.
   def failed_checks
     return [] unless extraction_flagged?
+    # Other documents have no balances to check, only pages that may not have been read.
+    return %w[complete] unless statement_with_transactions?
 
     Ai::Generations::ExtractBankStatement::Checks.from_h(extraction_checks).failed.map(&:to_s)
   end
@@ -636,7 +639,9 @@ class PdfImport < Import
       return false if reread_token.present? && !(importing? && self.reread_token == reread_token)
 
       release_reconciliations!(account_id)
-      rows.delete_all
+      all_rows.delete_all
+      all_rows.reset
+      rows.reset
       self.class.reset_counters(id, :rows)
       update!(ai_summary: nil, document_type: nil, document_data_kinds: [], extracted_data: nil, extraction_checks: nil,
               read_with: nil, read_model: nil, error: nil)
@@ -863,7 +868,7 @@ class PdfImport < Import
       # call on the same in-memory record (assign_account! regenerating after
       # ProcessPdfJob already generated) clears a stale empty collection, deletes
       # nothing, and collides on (import_id, source_row_number).
-      rows.reload.destroy_all
+      clear_rows!
 
       unless has_extracted_transactions?
         update_column(:rows_count, 0)
@@ -883,6 +888,7 @@ class PdfImport < Import
           original_name: txn["original_name"].presence,
           category: txn["category"].to_s,
           notes: txn["notes"].to_s,
+          source_page: txn["page"],
           currency: currency
         )
       end
@@ -912,6 +918,7 @@ class PdfImport < Import
           original_name: row.original_name,
           category: row.category,
           notes: row.notes,
+          source_page: row.source_page,
           currency: row.currency,
           counterparty_class: classification&.counterparty_class,
           counterparty_account_id: classification&.account_id,
@@ -1076,7 +1083,7 @@ class PdfImport < Import
     # between the two. Its text layer is enough; OCR is left to extraction.
     def generate_investment_rows
       transaction do
-        rows.reload.destroy_all
+        clear_rows!
         attributes = PdfImport::InvestmentRows.new(self).attributes
         Import::Row.insert_all!(attributes) if attributes.any?
         rows.reset
@@ -1130,7 +1137,7 @@ class PdfImport < Import
     # valuation that day.
     def generate_balance_rows
       transaction do
-        rows.reload.destroy_all
+        clear_rows!
         balance = extracted_balance["balance"]
         date = iso_date(extracted_balance["statement_date"])
         attributes = []
@@ -1219,7 +1226,7 @@ class PdfImport < Import
     # A bill as one row: payee, amount due, first due date and how often it recurs.
     def generate_bill_rows
       transaction do
-        rows.reload.destroy_all
+        clear_rows!
         document = extracted_document
         due = iso_date(document["due_date"]) || iso_date(document["document_date"])
         attributes = []

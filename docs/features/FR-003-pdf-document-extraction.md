@@ -243,6 +243,22 @@ Expected areas; refine before building.
   user edits them.
 - At most 100 unread rows per file go to the model. More than that means the
   mapping is wrong, and the clean step says so instead.
+- Phase 6: a row can be left out of an import and put back, in the rows editor
+  PDF and CSV imports share (`import_rows.excluded`). `Import#rows` holds only
+  the rows to import, `Import#all_rows` every row. The last row can't be left
+  out. Rows generated again (another account, new column settings, a revert)
+  are all offered again.
+- Each PDF row shows the page it came from (`import_rows.source_page`). The
+  investment reader gives it; for a statement, `PdfImport::SourcePages` finds
+  the page that prints the amount, and gives none when it isn't certain.
+- An investment statement's rows are grouped under trades and position
+  adjustments. Every other document gives one kind of row.
+- Confidence is per document, not per row: the reading's own checks are shown
+  above the rows. Models' own scores for a row aren't collected.
+- Scanned PDFs need no bundled OCR engine: every extractor already falls back
+  to page images (a vision model), an OCR model, or a local OCR command
+  (`PDF_OCR_COMMAND`; Sure Desktop bundles one). A document with a page nothing
+  could read is now flagged as incomplete for every document type.
 - Build on `PdfImport#document_currency_code` (statement currency read from
   the document), from the statement currency fix.
 
@@ -273,23 +289,16 @@ Each phase is one PR.
    `rows_to_skip`, `amount_type_strategy`, `date_format`, `col_sep`) so the
    mapping screen opens pre-filled for the user to confirm or correct. Rows
    the mapping cannot parse are filled by the model in batches and flagged.
-6. **One review screen** with a section per data kind; scanned PDFs and OCR
-   fallback.
+6. **Review**: leave rows out, see each row's page and kind, and know when part
+   of a scan couldn't be read.
 
 ## Open questions
 
 - **Which document types first?** Suggested order: investment and retirement
   statements, loan/property statements, bills, payslips, receipts.
-- **OCR for scanned PDFs** when the model has no vision support, such as the
-  small local models: bundle an OCR engine (for example Tesseract), or require
-  a vision-capable model for scanned documents?
 - **Large documents:** a page limit, or chunked extraction for long annual
   statements?
 - **Batch upload:** several PDFs at once in the first version?
-- **Excluding a row** in the review: the rows editor can change a row but not
-  drop it, for transactions as for trades. A CSV's total or subtotal line
-  therefore still blocks its import. Add a remove action to the shared
-  rows editor (phase 6's review screen), or earlier?
 - **ISIN-only positions:** resolve securities by ISIN where the provider
   supports it, so funds without a ticker get adjustments?
 - **A setting of its own for CSV inference**, instead of sharing
@@ -325,6 +334,9 @@ None. OCR and later-phase questions do not block phase 1.
 - 2026-12-26: Phase 5 merged with `main`. Phase 5b built on
   `feature/FR-003-phase-5b-csv-rows` (stacked on phase 5): two amount columns
   and row filling (`db/migrate/20261226120000_add_row_fill_to_imports.rb`).
+- 2026-12-26: Phase 6 built on `feature/FR-003-phase-6-review` (stacked on
+  phase 5b)
+  (`db/migrate/20261226150000_add_excluded_and_source_page_to_import_rows.rb`).
 
 ## Handoff
 

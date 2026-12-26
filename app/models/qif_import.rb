@@ -27,7 +27,7 @@ class QifImport < Import
   def generate_rows_from_csv
     detect_and_set_qif_date_format! unless column_mappings&.key?("qif_date_format")
 
-    rows.destroy_all
+    clear_rows!
 
     generate_transaction_rows
     generate_investment_rows

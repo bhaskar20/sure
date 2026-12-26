@@ -84,6 +84,17 @@ module ImportsHelper
     counterparty_column?(import) ? import.column_keys + [ :counterparty ] : import.column_keys
   end
 
+  # The review grid: each row's page and leave-out button, first so they show without scrolling
+  # sideways, then a column per field.
+  def review_grid_style(import)
+    "grid-template-columns: 120px repeat(#{review_column_keys(import).count}, minmax(150px, 1fr));"
+  end
+
+  # The heading over a run of rows of one kind, for a document that gives more than one.
+  def review_section_title(row)
+    t("import.cleans.show.sections.#{row.resource_type}") if row.import.is_a?(PdfImport) && row.import.investment_document? && row.resource_type.present?
+  end
+
   # A stage's duration on the PDF processing page: "8s", "1m 05s".
   def pdf_progress_duration(seconds)
     seconds = seconds.to_i

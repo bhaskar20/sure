@@ -204,12 +204,12 @@ class Ai::PdfReading
   def answer(generation_class, start: nil, cancelled: nil, accept: ->(_value) { true }, **args)
     attempts = []
     kept = nil
-    each_way(:auto, start:, attempts:, cancelled:, keep: -> { kept }) do |way, units|
-      result = generation_class.new(units:, file:, family:, user:, **args).call(plan: plan_for(way), cancelled:)
+    each_way(:auto, start:, attempts:, cancelled:, keep: -> { kept }) do |way, units, _source, untranscribed_pages|
+      result = generation_class.new(units:, file:, all_pages: untranscribed_pages.blank?, family:, user:, **args).call(plan: plan_for(way), cancelled:)
       result.value!
       raise Ai::Error::Upstream, "#{result.remaining.size} of #{units.size} units unanswered after an outage" if result.remaining.any?
 
-      accepted = result.skipped.empty? && accept.call(result.value)
+      accepted = result.skipped.empty? && untranscribed_pages.blank? && accept.call(result.value)
       attempts << { way:, passed: accepted }
       outcome = Outcome.new(value: result.value, way:, route: result.route, checks: Accepted.new(accepted), attempts:)
       return outcome if accepted

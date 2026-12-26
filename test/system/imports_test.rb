@@ -300,6 +300,24 @@ class ImportsTest < ApplicationSystemTestCase
     assert_equal 0, accounts.where(name: %w[Checking Card]).joins(:entries).where(entries: { entryable_type: "Transaction" }).count
   end
 
+  test "a total line that blocks an import can be left out and put back" do
+    import = @user.family.imports.create!(type: "TransactionImport", raw_file_str: "Date,Amount,Name\n2024-01-01,-5,Coffee\nTotal,-5,\n",
+                                          date_col_label: "Date", amount_col_label: "Amount", name_col_label: "Name", date_format: "%Y-%m-%d")
+    import.generate_rows_from_csv
+
+    visit import_clean_path(import)
+    assert_text "You have errors in your data"
+    all("button[aria-label='Leave this row out']").last.click
+
+    assert_text "Your data has been cleaned"
+    assert_text "1 row is left out and won't be imported."
+    click_on "Show left-out rows"
+    assert_field with: "Total", disabled: true
+    click_on "Put this row back"
+
+    assert_text "You have errors in your data"
+  end
+
   test "transactions with a money out and a money in column" do
     import = @user.family.imports.create!(type: "TransactionImport", account: accounts(:depository), col_sep: ",",
                                           raw_file_str: "Day,Withdrawals,Deposits\n2024-01-01,5.00,\n2024-01-02,,7.00\n")

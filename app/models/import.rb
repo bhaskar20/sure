@@ -156,7 +156,10 @@ class Import < ApplicationRecord
   validate :session_payloads_are_json_objects
   validate :rows_to_skip_within_file_bounds
 
-  has_many :rows, dependent: :destroy
+  # What the import brings in: every row but those the reviewer left out. inverse_of is named
+  # because Rails doesn't infer it for a scoped association, and each row reads its import.
+  has_many :rows, -> { where(excluded: false) }, inverse_of: :import
+  has_many :all_rows, class_name: "Import::Row", inverse_of: :import, dependent: :destroy
   has_many :mappings, dependent: :destroy
   has_many :accounts, dependent: :destroy
   has_many :entries, dependent: :destroy
@@ -513,7 +516,7 @@ class Import < ApplicationRecord
   end
 
   def generate_rows_from_csv
-    rows.destroy_all
+    clear_rows!
 
     mapped_rows = csv_rows.map.with_index(1) do |row, index|
       {
@@ -562,6 +565,32 @@ class Import < ApplicationRecord
 
   def rows_ordered
     rows.ordered
+  end
+
+  def excluded_rows = all_rows.where(excluded: true)
+
+  # Leaves a row out of what's published, or puts it back. Returns :locked once publishing has
+  # started, and :last_row rather than leave nothing to import.
+  def exclude_row!(row, excluded)
+    with_lock do
+      next :locked unless (pending? || failed?) && !configuration_locked?
+      next :last_row if excluded && rows.where.not(id: row.id).none?
+
+      row.update_columns(excluded:, updated_at: Time.current)
+      rows.reset
+      update_column(:rows_count, rows.count)
+      sync_mappings
+      :ok
+    end
+  end
+
+  # Every row goes before new ones are generated, those left out too: their numbers are used again.
+  def clear_rows!
+    all_rows.reload.destroy_all
+    # Rows are written with insert_all!, which neither association would notice: deleting the import
+    # would then miss them.
+    all_rows.reset
+    rows.reset
   end
 
   def uploaded?

@@ -49,7 +49,7 @@ class MerchantImport < Import
   end
 
   def generate_rows_from_csv
-    rows.destroy_all
+    clear_rows!
 
     validate_required_headers!
 
