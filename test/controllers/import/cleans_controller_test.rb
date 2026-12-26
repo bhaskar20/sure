@@ -31,9 +31,9 @@ class Import::CleansControllerTest < ActionDispatch::IntegrationTest
     get import_clean_path(import)
     assert_select "turbo-frame##{frame}[data-polling-url-value]"
 
-    import.update_columns(row_fill: { "status" => "done", "filled" => 1, "left" => 2 })
+    import.update_columns(row_fill: { "status" => "done", "filled" => 1 })
     get import_clean_path(import), headers: { "Turbo-Frame" => frame }
-    assert_select "turbo-frame##{frame}:not([data-polling-url-value])", text: /filled in 1 row .*2 rows still need/m
+    assert_select "turbo-frame##{frame}:not([data-polling-url-value])", text: /filled in 1 row .*Show it to check/m
     assert_select "a[href=?]", import_clean_path(import, view: "filled")
     assert_select "form", 0
 
@@ -42,12 +42,26 @@ class Import::CleansControllerTest < ActionDispatch::IntegrationTest
     assert_select "turbo-frame##{frame}", text: ""
   end
 
+  test "the banner goes once there is nothing left to say" do
+    import = import_with_filled_row
+    import.rows.update_all(ai_filled: [])
+    [ { "status" => "failed" }, { "status" => "done", "filled" => 0 }, { "status" => "too_many" } ].each do |state|
+      import.update_columns(row_fill: state)
+      get import_clean_path(import)
+      assert_no_match(/column settings/, response.body, state.inspect)
+    end
+
+    import.rows.find_by!(name: "Coffee").update_columns(date: "1 Jan")
+    get import_clean_path(import)
+    assert_match(/column settings couldn/, CGI.unescapeHTML(response.body))
+  end
+
   test "filled cells are marked, and can be shown alone" do
     import = import_with_filled_row
 
     get import_clean_path(import)
     assert_select "input[name='import_row[name]']", 2
-    assert_select "span[title=?]", I18n.t("import.cleans.show.ai_filled_cell"), count: 1
+    assert_select "input[name='import_row[date]'][aria-describedby][title=?]", I18n.t("import.cleans.show.ai_filled_cell"), count: 1
 
     get import_clean_path(import, view: "filled")
     assert_select "input[name='import_row[name]'][value=?]", "Lunch", count: 1

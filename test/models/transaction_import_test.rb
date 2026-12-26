@@ -674,16 +674,17 @@ class TransactionImportTest < ActiveSupport::TestCase
   end
 
   test "money out and money in are read from a column each" do
-    rows = split_rows("Date,Out,In,Balance\n2024-01-01,12.50,,100\n2024-01-02,,2500,200\n2024-01-03,0.00,3,1\n2024-01-04,-4,,1\n2024-01-05,,,300\n2024-01-06,1.2.3,5,1\n")
+    rows = split_rows("Date,Out,In,Balance\n2024-01-01,12.50,,100\n2024-01-02,,2500,200\n2024-01-03,0.00,3,1\n2024-01-04,4,,1\n2024-01-05,,,300\n2024-01-06,1.2.3,5,1\n2024-01-07,Acme,50.00,1\n2024-01-08,N/A,-20,1\n")
 
-    assert_equal [ 12.5, -2500, -3, -4 ], rows.first(4).map(&:signed_amount), "a negative among positive values is a reversal"
-    assert_equal [ "", "" ], rows.last(2).map(&:amount), "neither the balance nor half of an unreadable row is used"
+    assert_equal [ 12.5, -2500, -3, 4 ], rows.first(4).map(&:signed_amount)
+    assert_equal 20, rows.last.signed_amount, "a reversed deposit is money out"
+    assert_equal [ "", "", "" ], rows[4, 3].map(&:amount), "neither the balance nor half of an unreadable row is used"
   end
 
   test "a money-out column written with minus signs is still money out" do
-    rows = split_rows("Date,Out,In\n2024-01-01,-12.50,\n2024-01-02,(4.00),\n2024-01-03,,2500\n")
+    rows = split_rows("Date,Out,In\n2024-01-01,-12.50,\n2024-01-02,(4.00),\n2024-01-03,,2500\n2024-01-04,10,\n")
 
-    assert_equal [ 12.5, 4, -2500 ], rows.map(&:signed_amount)
+    assert_equal [ 12.5, 4, -2500, -10 ], rows.map(&:signed_amount), "one refund doesn't change how the rest read"
   end
 
   test "two amount columns need two different columns, and a template carries both" do

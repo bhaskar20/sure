@@ -15,17 +15,18 @@ class Ai::Generations::FillCsvRows < Ai::Generation
   SIGNS = %w[inflows_positive inflows_negative custom_column split_columns].freeze
 
   # rows: [{ id: Integer, cells: [[header, value]] }]; fields: date, amount or price; columns: the
-  # header mapped to each field; signs: how money in and out is shown (SIGNS), nil for trades.
-  def initialize(rows:, fields:, columns:, date_format:, signs:, family:)
+  # header mapped to each field; signs: how money in and out is shown (SIGNS), nil for trades;
+  # type_value: with a type column, the value naming one direction and that direction.
+  def initialize(rows:, fields:, columns:, date_format:, signs:, family:, type_value: nil)
     super(family:)
-    @rows, @fields, @columns, @date_format, @signs = rows, fields, columns, date_format, signs
+    @rows, @fields, @columns, @date_format, @signs, @type_value = rows, fields, columns, date_format, signs, type_value
   end
 
   # Every row is answered with a line of its own, so this bounds a request's time too.
   def batch_token_limit = 2_000
 
   def prompt_locals
-    { lines: items.map { "#{_1[:id]}: #{row_text(_1[:cells])}" }, fields: @fields, columns: @columns, date_format: @date_format, signs: @signs }
+    { lines: items.map { "#{_1[:id]}: #{row_text(_1[:cells])}" }, fields: @fields, columns: @columns, date_format: @date_format, signs: @signs, type_value: @type_value }
   end
 
   def schema

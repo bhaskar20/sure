@@ -17,7 +17,7 @@ class Import::RowFillTest < ActiveSupport::TestCase
     CSV
   end
 
-  test "fills only what a row lacks, marks it, and counts what is left" do
+  test "fills only what a row lacks, marks it, and counts the rows" do
     answer({ id: 2, date: "2024-03-02", amount: 99, direction: "in" }, { id: 3, date: "2024-01-01", amount: 1234.5, direction: "in" }, { id: 4 })
 
     fill
@@ -25,7 +25,7 @@ class Import::RowFillTest < ActiveSupport::TestCase
     assert_equal [ "2024-03-02", "-7.25", %w[date] ], cells(2, :date, :amount, :ai_filled)
     assert_equal [ "2024-03-03", "1234.5", %w[amount] ], cells(3, :date, :amount, :ai_filled)
     assert_equal [ "Total", "", [] ], cells(4, :date, :amount, :ai_filled)
-    assert_equal({ "status" => "done", "filled" => 2, "left" => 1 }, @import.reload.row_fill)
+    assert_equal({ "status" => "done", "filled" => 2 }, @import.reload.row_fill)
   end
 
   test "a value the row doesn't print, and an amount with no direction, aren't used" do
@@ -34,7 +34,7 @@ class Import::RowFillTest < ActiveSupport::TestCase
     assert_equal [ "2 March 2024", "" ], [ *cells(2, :date), *cells(3, :amount) ]
 
     start
-    answer({ id: 2, date: "2023-03-02" }, { id: 3, amount: 1234.5 })
+    answer({ id: 2, date: "2024-04-02" }, { id: 3, amount: 1234.5 })
     fill
     assert_equal [ "2 March 2024", "" ], [ *cells(2, :date), *cells(3, :amount) ]
     assert_equal 0, @import.reload.row_fill["filled"]
@@ -58,6 +58,37 @@ class Import::RowFillTest < ActiveSupport::TestCase
       fill
       assert_equal expected, @import.rows.reload.sole.signed_amount, settings.inspect
     end
+  end
+
+  test "a balance isn't taken for the amount, nor a number read in another format than the file's" do
+    configure("Day,Amount,Balance\n2024-03-01,5,100\n2024-03-02,6,94\n2024-03-03,,1000\n2024-03-04,x,12.50\n2024-03-05,7,80\n2024-03-06,8,72\n")
+    answer({ id: 3, amount: 1000, direction: "in" }, { id: 4, amount: 12.5, direction: "in" })
+    # A blank mapped amount falls back to the Balance column, so only the row with text is unread.
+    fill
+    assert_equal [ "" ], cells(4, :amount)
+
+    assert_equal [ "12.50" ], @import.number_readings("12.50")
+    assert_equal [ "12.50" ], @import.tap { _1.number_format = "1 234,56" }.number_readings("12.50")
+  end
+
+  test "with a type column the answer has to agree with a type other rows have" do
+    settings = { amount_type_strategy: "custom_column", entity_type_col_label: "Type", amount_type_identifier_value: "Credit", amount_type_inflow_value: "inflows_positive" }
+    configure("Day,Amount,Type,Extra\n2024-03-01,5,Credit,\n2024-03-02,,Credit,9 paid\n2024-03-03,,Credit,8 paid\n2024-03-04,Acme,50.00,\n", **settings)
+    answer({ id: 2, amount: 9, direction: "in" }, { id: 3, amount: 8, direction: "out" }, { id: 4, amount: 50, direction: "in" })
+
+    fill
+
+    assert_equal [ "9.0", "", "" ], [ 2, 3, 4 ].map { cells(_1, :amount).sole }
+  end
+
+  test "a cell submitted as the page showed it doesn't undo what was filled since" do
+    answer({ id: 2, date: "2024-03-02" })
+    fill
+    row = @import.rows.find_by!(source_row_number: 2)
+
+    row.update_and_sync({ "date" => "2 March 2024" }, { "date" => "2 March 2024" })
+
+    assert_equal [ "2024-03-02", %w[date] ], cells(2, :date, :ai_filled)
   end
 
   test "a cell the user fixed while the model read is kept" do
@@ -100,7 +131,7 @@ class Import::RowFillTest < ActiveSupport::TestCase
       assert_equal({}, @import.row_fill)
 
       configure("Day,Amount\n" + "1 March 24,5\n" * (Import::RowFill::MAX_ROWS + 1))
-      assert_equal({ "status" => "too_many", "left" => 101 }, @import.row_fill)
+      assert_equal({ "status" => "too_many" }, @import.row_fill)
 
       configure("Day,Amount\n1 March 24,5\n", user: users(:family_admin).tap { _1.ai_enabled = false })
       assert_equal({}, @import.row_fill)

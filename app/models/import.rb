@@ -689,9 +689,14 @@ class Import < ApplicationRecord
     amount_type_strategy == "split_columns"
   end
 
-  # Every number `value` can be read as, one for each format that fits it.
+  # The numbers `value` can be read as: in the import's own format, or in the others when that one
+  # doesn't fit. A value written with decimals isn't read as a whole number ("12.50" as 1250).
   def number_readings(value)
-    NUMBER_FORMATS.values.map { sanitize_number(value, parentheses_negative: true, format: _1) }.compact_blank.uniq
+    own = sanitize_number(value, parentheses_negative: true)
+    return [ own ] if own.present?
+
+    readings = NUMBER_FORMATS.values.map { sanitize_number(value, parentheses_negative: true, format: _1) }.compact_blank.uniq
+    value.to_s.match?(/[.,]\d{1,2}\D*\z/) ? readings.select { _1.include?(".") } : readings
   end
 
   def template_attributes(import_template)
@@ -843,24 +848,27 @@ class Import < ApplicationRecord
                       parentheses_negative: amount_type_strategy != "custom_column")
     end
 
-    # Money in less money out, blank when neither column has a number. A column with an unreadable
-    # number leaves the row blank too, rather than read as if only the other were filled.
+    # What exports write in an amount column that has no value for the row.
+    EMPTY_AMOUNT = %r{\A(?:[^[:alnum:]]*|n/?a|null|nil|none)\z}i
+
+    # Money in less money out, blank when neither column has a number. Anything else in a column
+    # (text shifted into it by a stray comma) leaves the row blank too: the other column's number
+    # may then be this one's.
     def split_csv_amount(row)
       cells = [ inflow_col_label, amount_col_label ].map { csv_value(row, _1) }
       numbers = cells.map { sanitize_number(_1, parentheses_negative: true) }
-      return "" if numbers.all?(&:blank?) || cells.zip(numbers).any? { |cell, number| number.blank? && cell.to_s.match?(/\d/) }
+      return "" if numbers.all?(&:blank?) || cells.zip(numbers).any? { |cell, number| number.blank? && !cell.to_s.match?(EMPTY_AMOUNT) }
 
       inflow, outflow = numbers.map(&:to_d)
-      (inflow * split_column_sign(inflow_col_label) - outflow * split_column_sign(amount_col_label)).to_s("F")
+      (inflow - outflow * outflow_column_sign).to_s("F")
     end
 
-    # Some files repeat the direction as a minus sign on every value of the column. Among positive
-    # values a negative one is a reversal, and keeps its sign.
-    def split_column_sign(label)
-      @split_column_signs ||= {}
-      @split_column_signs[label] ||= begin
-        numbers = csv_rows.map { sanitize_number(csv_value(_1, label), parentheses_negative: true).to_d }.reject(&:zero?)
-        numbers.any? && numbers.all?(&:negative?) ? -1 : 1
+    # Some files also write money out with a minus sign. The column's usual sign decides, so the odd
+    # value with the other one, a reversal, still counts against the rest.
+    def outflow_column_sign
+      @outflow_column_sign ||= begin
+        numbers = csv_rows.map { sanitize_number(csv_value(_1, amount_col_label), parentheses_negative: true).to_d }
+        numbers.count(&:negative?) > numbers.count(&:positive?) ? -1 : 1
       end
     end
 

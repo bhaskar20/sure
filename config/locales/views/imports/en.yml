@@ -53,11 +53,11 @@ en:
         ai_filled:
           one: Sure filled in %{count} row your column settings couldn't read. Check the cells marked with a sparkle.
           other: Sure filled in %{count} rows your column settings couldn't read. Check the cells marked with a sparkle.
-        ai_left:
-          one: "%{count} row still needs you to fill in a value."
-          other: "%{count} rows still need you to fill in values."
+        ai_ready:
+          one: Sure filled in %{count} row your column settings couldn't read. Show it to check the values.
+          other: Sure filled in %{count} rows your column settings couldn't read. Show them to check the values.
         ai_failed: Sure couldn't read the rows your column settings didn't fit. Fill them in below.
-        ai_too_many: Your column settings couldn't read %{count} rows. Go back and check the columns, date format and number format.
+        ai_too_many: Your column settings couldn't read many of the rows. Go back and check the columns, date format and number format.
         ai_show_filled: Show filled rows
         ai_show_all: Show all rows
         ai_filled_cell: Filled in by Sure. Check it against your file.

@@ -5,7 +5,7 @@
 # row's ai_filled, which the clean step marks for review.
 #
 # Its state lives in imports.row_fill: { "status" => "pending" | "done" | "failed" | "too_many",
-# "token" => "...", "filled" => 3, "left" => 1 }. The token names one configuration of one file:
+# "token" => "...", "filled" => 3 }. The token names one configuration of one file:
 # Import clears the state when either changes, which drops a late answer.
 class Import::RowFill
   # More unread rows than this mean a wrong mapping, which the user should correct instead.
@@ -40,7 +40,7 @@ class Import::RowFill
 
         count = import.rows.reload.count { unread_fields(_1).any? }
         if count.zero? then {}
-        elsif count > MAX_ROWS then { "status" => "too_many", "left" => count }
+        elsif count > MAX_ROWS then { "status" => "too_many" }
         else { "status" => "pending", "token" => SecureRandom.uuid }
         end
       end
@@ -59,8 +59,7 @@ class Import::RowFill
     answers = unread.any? ? generation(unread).call.value![:rows].index_by { _1[:id] } : {}
 
     finish do
-      filled, left = apply(unread, answers)
-      { "status" => "done", "filled" => filled, "left" => left }
+      { "status" => "done", "filled" => apply(unread, answers) }
     end
   rescue Ai::Error::Busy, ActiveRecord::Deadlocked
     raise
@@ -97,7 +96,7 @@ class Import::RowFill
     def generation(rows)
       Ai::Generations::FillCsvRows.new(
         rows: rows.map { { id: _1.source_row_number, cells: @cells[_1.source_row_number] } },
-        fields: FIELDS.fetch(import.type), columns:, date_format: import.date_format, signs:, family: import.family
+        fields: FIELDS.fetch(import.type), columns:, date_format: import.date_format, signs:, type_value:, family: import.family
       )
     end
 
@@ -107,7 +106,8 @@ class Import::RowFill
     end
 
     def columns
-      FIELDS.fetch(import.type).index_with { import["#{_1}_col_label"] }.merge("inflow" => import.inflow_col_label).compact_blank
+      FIELDS.fetch(import.type).index_with { import["#{_1}_col_label"] }
+        .merge("inflow" => import.inflow_col_label, "type" => (import.entity_type_col_label if signs == "custom_column")).compact_blank
     end
 
     # How the file shows money in and out, as Ai::Generations::FillCsvRows::SIGNS names it.
@@ -117,16 +117,23 @@ class Import::RowFill
       import.amount_type_strategy == "signed_amount" ? import.signage_convention : import.amount_type_strategy
     end
 
-    # @return [Array(Integer, Integer)] how many rows got a value, and how many still lack one
+    # The type column's value the user named, with the direction it stands for.
+    def type_value
+      return unless signs == "custom_column"
+
+      value = import.amount_type_identifier_value.presence || import.amount_type_inflow_value
+      treatment = import.amount_type_inflow_value.in?(Import::SIGNAGE_CONVENTIONS) ? import.amount_type_inflow_value : import.signage_convention
+      [ value, treatment == "inflows_negative" ? "out" : "in" ]
+    end
+
+    # @return [Integer] how many rows got a value
     def apply(unread, answers)
-      rows = import.rows.where(id: unread.map(&:id)).to_a
-      filled = rows.count { |row| fill(row, answers[row.source_row_number] || {}) }
-      [ filled, rows.count { self.class.unread_fields(_1).any? } ]
+      import.rows.where(id: unread.map(&:id)).to_a.count { |row| fill(row, answers[row.source_row_number] || {}) }
     end
 
     def fill(row, answer)
-      cells = @cells.fetch(row.source_row_number).map { _1.last.to_s }
-      values = self.class.unread_fields(row).index_with { value_for(_1, answer, cells) }.compact
+      cells = @cells.fetch(row.source_row_number)
+      values = self.class.unread_fields(row).index_with { value_for(_1, answer, cells, row) }.compact
       original = row.slice(*values.keys)
       row.assign_attributes(values)
       row.valid?
@@ -137,46 +144,59 @@ class Import::RowFill
       row.save!(validate: false)
     end
 
-    def value_for(field, answer, cells)
+    def value_for(field, answer, cells, row)
       case field
       when "date" then date_value(answer[:date], cells)
-      when "amount" then amount_value(answer, cells)
-      else printed_number(answer[field.to_sym], cells)&.to_s("F")
+      when "amount" then amount_value(answer, cells, row)
+      else printed_number(answer[field.to_sym], cells, "price")&.to_s("F")
       end
     end
 
     # In the import's own date format, which the row is read with later.
     def date_value(answer, cells)
       date = Date.iso8601(answer.to_s)
-      date.strftime(import.date_format) if cells.any? { prints_date?(_1, date) }
+      date.strftime(import.date_format) if cells.any? { Import::PrintedDate.new(_1.last, date_format: import.date_format).prints?(date) }
     rescue Date::Error
       nil
     end
 
-    # Whether a cell holds the date's day and year as separate numbers, or the date run together.
-    def prints_date?(cell, date)
-      return true if cell.include?(date.strftime("%Y%m%d"))
-
-      numbers = cell.scan(/\d+/).map(&:to_i)
-      day = numbers.index(date.day) or return false
-      numbers.delete_at(day)
-      numbers.intersect?([ date.year, date.year % 100 ])
-    end
-
-    # Signed the way the import's setting reads it. With a type column that column decides the
-    # direction; otherwise an answer without one can't be used.
-    def amount_value(answer, cells)
-      amount = printed_number(answer[:amount], cells) or return
-      return amount.to_s("F") if import.amount_type_strategy == "custom_column"
+    # Written so the import's setting reads it as the answer's direction. With a type column that
+    # column decides, so the answer is dropped when they disagree or the row's type is one no
+    # other row has.
+    def amount_value(answer, cells, row)
+      amount = printed_number(answer[:amount], cells, "amount", "inflow") or return
       return if answer[:direction].blank?
 
-      inflows_negative = import.amount_type_strategy == "signed_amount" && import.signage_convention == "inflows_negative"
-      ((answer[:direction] == "in") ^ inflows_negative ? amount : -amount).to_s("F")
+      by_type = import.amount_type_strategy == "custom_column"
+      return if by_type && !known_type?(row)
+
+      written = (by_type ? [ amount ] : [ amount, -amount ]).find do |value|
+        reading = row.dup.tap { _1.amount = value.to_s("F") }
+        value.zero? || (reading.signed_amount.negative? ? "in" : "out") == answer[:direction]
+      end
+      written&.to_s("F")
     end
 
-    # The answer's magnitude, when a cell reads as it in any number format.
-    def printed_number(answer, cells)
+    def known_type?(row)
+      row.entity_type.present? && import.rows.where(entity_type: row.entity_type).where.not(id: row.id).exists?
+    end
+
+    # The answer's magnitude, when a cell of the row reads as it. A column that holds numbers in most
+    # rows holds something of its own (a balance, a date, a reference), so only the field's own
+    # columns count among those.
+    def printed_number(answer, cells, *fields)
       number = answer&.to_d&.abs or return
-      number if cells.any? { |cell| import.number_readings(cell).any? { _1.to_d.abs == number } }
+      own = fields.filter_map { import["#{_1}_col_label"] }
+      number if cells.any? do |header, cell|
+        import.number_readings(cell).any? { _1.to_d.abs == number } && (own.include?(header) || !number_column?(header))
+      end
+    end
+
+    def number_column?(header)
+      @number_columns ||= {}
+      @number_columns.fetch(header) do
+        others = import.csv_rows.each_with_index.reject { |_, index| @cells.key?(index + 1) }.map(&:first)
+        @number_columns[header] = others.any? && others.count { import.number_readings(_1[header]).any? } * 2 >= others.size
+      end
     end
 end

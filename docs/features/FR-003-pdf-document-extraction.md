@@ -235,7 +235,10 @@ Expected areas; refine before building.
   saved (`Import::RowFill`, `FillCsvRowsJob`, `Ai::Generations::FillCsvRows`):
   a transaction's date and amount, a trade's date and price, never a trade's
   quantity, whose sign decides buy or sell. An answer is used only when the
-  row prints that value, and only in a cell that is still unread. Filled cells
+  row prints that value (`Import::PrintedDate` for dates), not from a column
+  that holds numbers in most rows, such as a balance, and only in a cell that
+  is still unread. With a type column, the answer's direction must agree with
+  it. Filled cells
   are named in `import_rows.ai_filled` and marked on the clean step until the
   user edits them.
 - At most 100 unread rows per file go to the model. More than that means the
