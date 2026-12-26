@@ -224,6 +224,9 @@ class Ai::PdfReading::FeatureReadingTest < ActiveSupport::TestCase
 
         assert_equal ANSWER[:summary], outcome.value[:summary]
         assert_not outcome.passed?
+
+        file.stubs(empty_page_numbers: [ 2 ])
+        assert reading(file).answer(ReadReceipt).passed?, "a page with nothing on it is no loss"
       end
     end
   end

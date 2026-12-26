@@ -19,6 +19,10 @@ class Import::CleansController < ApplicationController
 
     if params[:view] == "errors"
       rows = rows.reject { |row| row.valid? }
+      if rows.empty?   # the last one was fixed or left out
+        flash.keep
+        return redirect_to(import_clean_path(@import, per_page: params[:per_page]))
+      end
     elsif params[:view] == "excluded"
       return redirect_to(import_clean_path(@import)) if rows.empty?   # the last one was put back
     elsif params[:view] == "filled"

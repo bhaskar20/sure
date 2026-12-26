@@ -45,4 +45,24 @@ class DocumentFile::TextLayerTest < ActiveSupport::TestCase
     assert DocumentFile::TextLayer.image_only?([])
     assert_not DocumentFile::TextLayer.image_only?(DocumentFile::TextLayer.pages(@content))
   end
+
+  test "tells a page with nothing on it from one that draws something" do
+    assert_equal [ 1, 3 ], DocumentFile::TextLayer.empty_page_numbers(pdf([ nil, "q 612 0 0 792 0 0 cm /Im0 Do Q", "q Q", "BT (x) Tj ET" ]))
+  end
+
+  private
+    # A PDF with one page per content stream; nil is a page without one.
+    def pdf(streams)
+      kids = streams.each_index.map { "#{3 + _1 * 2} 0 R" }.join(" ")
+      objects = [ "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [#{kids}] /Count #{streams.size} >>" ]
+      streams.each_with_index do |stream, i|
+        objects << "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]#{" /Contents #{4 + i * 2} 0 R" if stream} >>"
+        objects << "<< /Length #{stream.to_s.length} >>\nstream\n#{stream}\nendstream"
+      end
+      out = +"%PDF-1.4\n"
+      offsets = objects.each_with_index.map { |object, i| out.bytesize.tap { out << "#{i + 1} 0 obj\n#{object}\nendobj\n" } }
+      xref = out.bytesize
+      out << "xref\n0 #{objects.size + 1}\n0000000000 65535 f \n" << offsets.map { format("%010d 00000 n \n", _1) }.join
+      out << "trailer\n<< /Size #{objects.size + 1} /Root 1 0 R >>\nstartxref\n#{xref}\n%%EOF\n"
+    end
 end

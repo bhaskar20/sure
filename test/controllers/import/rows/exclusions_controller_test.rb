@@ -93,6 +93,32 @@ class Import::Rows::ExclusionsControllerTest < ActionDispatch::IntegrationTest
     assert_select "span", text: "Page 3", count: 1
   end
 
+  test "leaving out a row keeps the mappings the user chose" do
+    mapping = @import.mappings.find_by!(key: "Cafe")
+    mapping.update!(mappable: categories(:food_and_drink), create_when_empty: false)
+
+    post import_row_exclusion_path(@import, @total)
+
+    assert_equal categories(:food_and_drink), mapping.reload.mappable
+  end
+
+  test "leaving out the last row with an error goes back to every row" do
+    post import_row_exclusion_path(@import, @total), headers: { "Referer" => import_clean_url(@import, view: "errors") }
+    follow_redirect!
+
+    assert_redirected_to import_clean_path(@import)
+  end
+
+  test "an import that creates its rows one by one counts them right after some were left out" do
+    import = users(:family_admin).family.imports.create!(type: "CategoryImport", raw_file_str: "name,color\nA,\nB,\nC,\n")
+    import.generate_rows_from_csv
+    import.rows.first(2).each { import.exclude_row!(_1, true) }
+
+    import.generate_rows_from_csv
+
+    assert_equal [ 3, 3 ], [ import.reload.rows_count, import.rows.count ]
+  end
+
   private
     def add_row(number, **attributes)
       @import.rows.new(source_row_number: number, date: "2024-01-0#{number}", currency: "USD", **attributes).tap { _1.save!(validate: false) }

@@ -31,7 +31,7 @@ class PdfImport::SourcePagesTest < ActiveSupport::TestCase
   test "a scanned investment statement is read through local OCR" do
     DocumentFile::Ocr.stubs(available?: true, pages: [ "Brokerage statement 31 January 2024", "Buy ACME 5 @ 10.00" ])
     import = imports(:pdf_with_rows)
-    import.update!(document_type: "investment_statement")
+    import.update!(document_type: "investment_statement", processing_progress: { "page_count" => 2 })
     import.stubs(pdf_reading: Ai::PdfReading.new(file: DocumentFile.new("%PDF scan", ocr: true), family: import.family))
     requests = stub_ai(:extract_pdf, returns: { institution_name: "Broker", account_name: nil, account_number: nil, currency: "USD", statement_date: "2024-01-31",
       total_value: 50, cash_balance: nil, holdings: [],
@@ -44,6 +44,16 @@ class PdfImport::SourcePagesTest < ActiveSupport::TestCase
 
     assert_match "Buy ACME", requests.last.input
     assert_equal [ "ACME", 2 ], import.rows.reload.find_by(resource_type: "trade").then { [ _1.ticker, _1.source_page ] }
+  end
+
+  test "a number before the amount, and lakh grouping, don't hide it" do
+    assert_equal [ 1, 2 ], placed([ "REF 123 456.78", "7,65,432.10" ], [ "a", 456.78 ], [ "b", 765432.10 ])
+  end
+
+  test "with an unread page, a lone amount needs the description too" do
+    pages = [ "Total 100.00\nBus 4.50", "" ]
+
+    assert_equal [ nil, 1 ], placed(pages, [ "Rent", 100.0 ], [ "Bus", 4.5 ])
   end
 
   private

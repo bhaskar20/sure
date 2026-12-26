@@ -1069,7 +1069,7 @@ class PdfImport < Import
   # A reread can replace rows that had categories with rows that have none. mapping_steps then
   # has no category step, so the superclass leaves the old mapping behind and publishing creates
   # an obsolete category. Drop mappings whose key no longer occurs in the rows.
-  def sync_mappings
+  def sync_mappings(keep_choices: false)
     super
     keys = rows.where.not(category: [ nil, "" ]).distinct.pluck(:category)
     mappings.where(type: Import::CategoryMapping.name).where.not(key: keys).destroy_all

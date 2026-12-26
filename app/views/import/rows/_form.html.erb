@@ -58,6 +58,7 @@
                 title: (t("import.cleans.show.ai_filled_cell") if ai_filled),
                 "aria-describedby": (dom_id(row, "#{key}_ai_filled") if ai_filled),
                 "data-auto-submit-form-target": "auto",
+                "data-autosubmit-debounce-timeout": 0, # saved before the leave-out button beside it reloads the page
                 "data-action": "focus->mobile-cell-interaction#highlightCell blur->mobile-cell-interaction#unhighlightCell touchstart->mobile-cell-interaction#handleCellTouch",
                 "data-mobile-cell-interaction-target": "field",
                 class: [

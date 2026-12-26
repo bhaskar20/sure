@@ -55,6 +55,15 @@ class DocumentFile
     @text_pages ||= with_local_ocr(layer_pages)
   end
 
+  # Pages with nothing on them, which are no loss when no text is found there. Never raises.
+  def empty_page_numbers
+    return [] unless pdf?
+
+    @empty_page_numbers ||= TextLayer.empty_page_numbers(data)
+  rescue StandardError
+    @empty_page_numbers = []
+  end
+
   # Whether #text_pages has text to read. It never runs OCR: with local OCR on, any PDF counts.
   def text_layer? = layer_pages.any? { _1.strip.present? } || local_ocr?
 

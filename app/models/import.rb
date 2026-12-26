@@ -541,13 +541,16 @@ class Import < ApplicationRecord
     update_column(:rows_count, rows.count)
   end
 
-  def sync_mappings
+  # keep_choices: leave the mappings already there as the user set them, and only add and remove keys.
+  def sync_mappings(keep_choices: false)
     transaction do
       mapping_steps.each do |mapping_class|
         mappables_by_key = mapping_class.mappables_by_key(self)
 
         updated_mappings = mappables_by_key.map do |key, mappable|
           mapping = mappings.find_or_initialize_by(key: key, import: self, type: mapping_class.name)
+          next mapping if keep_choices && mapping.persisted?
+
           mapping.mappable = mappable
           mapping.create_when_empty = key.present? && mappable.nil?
           mapping
@@ -579,7 +582,7 @@ class Import < ApplicationRecord
       row.update_columns(excluded:, updated_at: Time.current)
       rows.reset
       update_column(:rows_count, rows.count)
-      sync_mappings
+      sync_mappings(keep_choices: true)
       :ok
     end
   end
@@ -587,6 +590,8 @@ class Import < ApplicationRecord
   # Every row goes before new ones are generated, those left out too: their numbers are used again.
   def clear_rows!
     all_rows.reload.destroy_all
+    # Destroying a left-out row takes one off a count it was never in.
+    update_column(:rows_count, 0)
     # Rows are written with insert_all!, which neither association would notice: deleting the import
     # would then miss them.
     all_rows.reset

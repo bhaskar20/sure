@@ -374,10 +374,13 @@ class Ai::PdfReading
       end
       raise Ai::Error::Unavailable, :no_text_layer if units.empty?
 
-      # A blank text page can be a scan with no text layer. It isn't in skipped or remaining, so
+      # A blank text page can be a scan with no text layer, unless it draws nothing. It isn't in skipped or remaining, so
       # report it here or a mixed PDF would be marked complete with transactions missing.
-      [ units, pages.join("\n"), blank_pages ]
+      [ units, pages.join("\n"), unread(blank_pages) ]
     end
+
+    # Of the pages without text, those that may hold something.
+    def unread(pages) = pages.empty? ? pages : pages - file.empty_page_numbers
 
     # A unit that starts below its date heading (on the next page, or after a cut) gets it as a
     # first line, or its transactions would have no date.
@@ -428,7 +431,7 @@ class Ai::PdfReading
         untranscribed << number unless text
         text || ""
       end
-      transcription = Transcription.new(pages:, untranscribed_pages: untranscribed)
+      transcription = Transcription.new(pages:, untranscribed_pages: unread(untranscribed))
       # A scan whose every page failed is no text layer: don't cache it, so Auto can try another
       # way (and a later call can retry) rather than reusing an empty transcription.
       @transcription = transcription if pages.any?(&:present?)
