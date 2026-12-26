@@ -245,6 +245,32 @@ class Ai::Generations::ExtractBankStatementTest < ActiveSupport::TestCase
     assert_equal [ lunch, coffee, coffee, lunch ], merged[:transactions]
   end
 
+  test "equal rows meeting at a batch boundary are both kept when the text prints each" do
+    line = "2019-02-01 Coffee -12.50\n"
+    units = ->(texts) { texts.map { Ai::PdfReading::Unit.text(_1, page: 1) } }
+    merged = ->(texts) do
+      Ai::Generations::ExtractBankStatement.new(units: units.(texts), file: DocumentFile.new(""), family: nil)
+        .merge_values([ { transactions: [ row("2019-02-01", -12.5) ] }, { transactions: [ row("2019-02-01", -12.5) ] } ])[:transactions]
+    end
+
+    assert_equal 2, merged.([ line, line ]).size
+    assert_equal 1, merged.([ line, "no amount here" ]).size
+  end
+
+  test "a row returned more often than the text prints it fails amounts_in_source" do
+    rows = value([ [ "2019-02-01", -4.0 ], [ "2019-02-01", -4.0 ] ])
+
+    assert_equal false, check(rows, source: "2019-02-01 Coffee 4.00").amounts_in_source
+    assert check(rows, source: "2019-02-01 Coffee 4.00\n2019-02-01 Coffee 4.00").amounts_in_source
+  end
+
+  test "a run of identical printed lines returned as fewer rows is incomplete" do
+    source = "1 February 2019\n#{"SUBSCRIPTION   SGD -4.00\n" * 3}"
+
+    assert_equal false, check(value([ [ "2019-02-01", -4.0 ] ] * 2), source:).complete
+    assert_nil check(value([ [ "2019-02-01", -4.0 ] ] * 3), source:).complete
+  end
+
   test "batches with no transactions still supply the opening and closing balances" do
     generation = Ai::Generations::ExtractBankStatement.new(units: [], file: DocumentFile.new(""), family: nil)
     first = { opening_balance: 40_000.0, statement_period: { start_date: "2019-02-01" }, transactions: [] }

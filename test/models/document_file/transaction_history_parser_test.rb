@@ -119,13 +119,51 @@ class DocumentFile::TransactionHistoryParserTest < ActiveSupport::TestCase
   end
 
   test "gives up on a heading it cannot read, rows before any heading, or an amount without cents" do
-    unreadable = PAGE_ONE.sub("Thursday, 13 Nov 2026", "13Nov 2026")
+    unreadable = PAGE_ONE.sub("Thursday, 13 Nov 2026", "13.Nov 2026")
     today = PAGE_ONE.sub("Yesterday, 15 Nov 2026", "Today")
     no_cents = PAGE_TWO + "Parking#{" " * 59}SGD - 2\n"
 
     assert_nil DocumentFile::TransactionHistoryParser.parse([ unreadable, PAGE_TWO ])
     assert_nil DocumentFile::TransactionHistoryParser.parse([ today, PAGE_TWO ])
     assert_nil DocumentFile::TransactionHistoryParser.parse([ PAGE_ONE, no_cents ])
+  end
+
+  test "reads a heading whose space after the day OCR dropped" do
+    result = DocumentFile::TransactionHistoryParser.parse([ PAGE_ONE.sub("13 Nov 2026", "13Nov 2026"), PAGE_TWO ])
+
+    assert_equal %w[2026-11-15 2026-11-15 2026-11-13 2026-11-13 2026-10-08], result.transactions.map { |t| t[:date] }
+  end
+
+  # A card's export: each day's total beside its date, and the credit available in the header.
+  CARD_PAGE = <<~TEXT
+    Available Balance          Credit Limit                           As at:
+    SGD 9,900.00               SGD 10,000.00                          16 Nov 2026
+    Sat, 14 Nov 2026                                                  SGD -30.00
+    EXAMPLE SUBSCRIPTION                                              SGD -10.00
+    EXAMPLE SUBSCRIPTION                                              SGD -10.00
+    EXAMPLE SUBSCRIPTION                                              SGD -10.00
+    Fri, 13 Nov 2026                                                  SGD 44.14
+    PAYMENT RECEIVED                                                  SGD 50.00
+    BUS RIDE                                                          SGD -5.8€
+  TEXT
+
+  test "reads a card's export, checking each day against the total on its heading" do
+    result = DocumentFile::TransactionHistoryParser.parse([ CARD_PAGE ], liability: true)
+
+    assert_equal [ -10.0, -10.0, -10.0, 50.0, -5.86 ], result.transactions.map { |t| t[:amount] }
+    assert_equal %w[2026-11-14 2026-11-13], result.transactions.map { |t| t[:date] }.uniq
+    assert_nil result.closing_balance, "the header prints the credit available"
+    assert_nil result.opening_balance
+  end
+
+  test "gives up when a day's rows do not make its total, or a misread digit has no total to check it" do
+    missing = CARD_PAGE.sub(/^EXAMPLE SUBSCRIPTION.*\n/, "")
+    last_day = CARD_PAGE.sub("SGD 50.00", "SGD 51.00")
+    unchecked = CARD_PAGE.sub(/(13 Nov 2026).*/, '\1')
+
+    [ missing, last_day, unchecked ].each do |page|
+      assert_nil DocumentFile::TransactionHistoryParser.parse([ page ], liability: true)
+    end
   end
 
   test "reads month separators between rows as page furniture" do

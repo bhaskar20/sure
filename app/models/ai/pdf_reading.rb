@@ -43,8 +43,9 @@ class Ai::PdfReading
   # next line is never split from its amount.
   ROW_START = %r{^[ \t]*(?:\d{1,2}[/.\-]\d{1,2}(?:[/.\-]\d{2,4})?|\d{4}-\d{2}-\d{2}|(?:(?:today|yesterday|\p{L}{3,9}day),?[ \t]*)?\d{1,2}[ \t]+\p{L}{3,9}\.?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[ \t]+\d{1,2}\b)}i
   # A line that is only a date ("Thursday, 3 Dec 2026"): some statements print the date once, as a
-  # heading over that day's transactions, which carry none of their own.
-  DATE_HEADING = /\A[ \t]*(?:(?:today|yesterday|\p{L}{3,9}day),?[ \t]*)?\d{1,2}[ \t]+\p{L}{3,9}\.?(?:[ \t]+\d{4})?[ \t]*\z/i
+  # heading over that day's transactions, which carry none of their own. OCR can lose the space
+  # after the day ("1Oct 2026"), and a card's export prints the day's total beside the date.
+  DATE_HEADING = /\A[ \t]*(?<date>(?:(?:today|yesterday|\p{L}{3,9}day|mon|tue|wed|thu|fri|sat|sun),?[ \t]*)?\d{1,2}(?:[ \t]+\p{L}{3,9}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\p{L}*)\.?(?:[ \t]+\d{4})?)(?:(?<=\d{4})[ \t]{2,}(?:[A-Z]{3}|\p{Sc}|S\$)?[ \t]?[-+]?[ \t]?\d[\d,]*\.\d{2})?[ \t]*\z/i
   # Pages read from each end of a longer statement before its rows, for the context every batch
   # of the extraction is given.
   OVERVIEW_PAGES = 2
@@ -146,7 +147,7 @@ class Ai::PdfReading
       # balances, and the model's own figures can be wrong even when the rows reconcile.
       value = balances.empty? ? result.value : result.value.merge(balances)
       checks = Ai::Generations::ExtractBankStatement.checks(value, source:, balances:)
-                                                    .with(complete: result.skipped.empty? && result.remaining.empty? && untranscribed_pages.blank?)
+      checks = checks.with(complete: checks.complete != false && result.skipped.empty? && result.remaining.empty? && untranscribed_pages.blank?)
       outcome = Outcome.new(value:, way:, route: result.route, checks:, attempts:)
       attempts << { way:, checks: checks.to_h }
       return outcome unless checks.worth_another_way? || balances_unknown?(checks, source)
@@ -368,7 +369,7 @@ class Ai::PdfReading
           finish = unit_end(text, position, limit)
           chunk = text[position...finish]
           units << Ai::PdfReading::Unit.text(under_heading(chunk, heading), page: index + 1)
-          heading = chunk.lines.reverse.find { _1.strip.match?(DATE_HEADING) }&.strip || heading
+          heading = chunk.lines.reverse.lazy.filter_map { _1.strip[DATE_HEADING, :date] }.first || heading
           position = finish
         end
       end

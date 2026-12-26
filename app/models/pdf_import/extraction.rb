@@ -32,7 +32,7 @@ class PdfImport::Extraction
     def read_with_rules
       pages = pdf_import.pdf_reading.text_pages
       parsed = DocumentFile::StatementParser.parse(pages, liability: pdf_import.credit_card_statement?) ||
-               DocumentFile::TransactionHistoryParser.parse(pages)
+               DocumentFile::TransactionHistoryParser.parse(pages, liability: pdf_import.credit_card_statement?)
       return unless parsed
 
       Rails.logger.info("PdfImport #{pdf_import.id}: rule-based parser read #{parsed.transactions.size} rows")
