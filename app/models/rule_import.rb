@@ -70,7 +70,7 @@ class RuleImport < Import
   end
 
   def generate_rows_from_csv
-    rows.destroy_all
+    clear_rows!
 
     header_size = header_row_size
     csv_rows.each.with_index(1) do |row, index|

@@ -183,6 +183,22 @@ class Import::QifCategorySelectionsControllerTest < ActionDispatch::IntegrationT
     assert_select "div", text: /Categories and tags have changed/, count: 0
   end
 
+  test "a category deselected while its row is left out stays gone when the row is put back" do
+    import = qif_import_with(DOTTED_MONTH_FIRST_QIF, date_format: "%m.%d.%Y")
+    row = import.rows.find_by!(name: "Grocery Store")
+    import.exclude_row!(row, true)
+
+    get import_qif_category_selection_url(import)
+    assert_select "input[value='#{row.category}']"
+
+    put import_qif_category_selection_url(import), params: { date_format: "%m.%d.%Y", categories: [ "Rent" ], tags: [ "Home" ] }
+    import = QifImport.find(import.id)
+    import.exclude_row!(import.all_rows.find(row.id), false)
+
+    assert_equal [ "", "" ], row.reload.values_at(:category, :tags)
+    assert_equal [ "Rent" ], import.mappings.where(type: "Import::CategoryMapping").pluck(:key).compact_blank
+  end
+
   private
     def qif_import_with(content, date_format: nil)
       import = QifImport.create!(family: @user.family, account: @account, raw_file_str: content)

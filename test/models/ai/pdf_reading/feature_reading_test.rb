@@ -214,6 +214,23 @@ class Ai::PdfReading::FeatureReadingTest < ActiveSupport::TestCase
     assert_equal [ [ :failed, "Unavailable" ] ], Requester.heard
   end
 
+  test "an answer missing a scanned page nothing could read is kept but not accepted" do
+    file = DocumentFile.new("%PDF").tap { _1.stubs(page_count: 2, text_pages: [ "Total 12.50", "" ], text_layer?: true) }
+
+    with_receipt_row do
+      with_reading_routes(text_model) do
+        stub_ai(:read_receipt, returns: ANSWER)
+        outcome = reading(file).answer(ReadReceipt)
+
+        assert_equal ANSWER[:summary], outcome.value[:summary]
+        assert_not outcome.passed?
+
+        file.stubs(empty_page_numbers: [ 2 ])
+        assert reading(file).answer(ReadReceipt).passed?, "a page with nothing on it is no loss"
+      end
+    end
+  end
+
   test "PdfImport remembers the way that worked through the shared concern" do
     import = imports(:pdf_with_rows)
     route = Ai::Route.new(feature: :read_receipt, model: text_model)

@@ -12,6 +12,19 @@ module DocumentFile::TextLayer
     pages.map(&:text)
   end
 
+  # Operators that put something on a page: text, painted paths, shadings, images and forms.
+  DRAWING = /(?<![^\s\]>)])(?:Tj|TJ|'|"|f|F|f\*|B|B\*|b|b\*|S|s|sh|Do|BI)(?=[\s\/\[(<%]|\z)/
+
+  # The numbers of the pages that draw nothing at all, so there is nothing on them to read. A page
+  # with a scan and no text isn't one, and a page that can't be inspected isn't counted.
+  def self.empty_page_numbers(content)
+    PDF::Reader.new(StringIO.new(content.to_s)).pages.filter_map do |page|
+      page.number unless page.raw_content.b.match?(DRAWING) || page.attributes[:Annots].present?
+    rescue StandardError
+      nil
+    end
+  end
+
   # True for a PDF without a real text layer: a scan, or an app export saved
   # as images with only a "Page 1 of 17" footer as text.
   def self.image_only?(pages)

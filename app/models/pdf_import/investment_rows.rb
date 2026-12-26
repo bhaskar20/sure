@@ -50,6 +50,7 @@ class PdfImport::InvestmentRows
           price: (security_trade ? trade["price"].to_d : 0).to_s,
           amount: trade["amount"].to_d.abs.to_s,
           name: trade_name(trade, label),
+          source_page: page_in_document(trade["page"]),
           currency: currency
         }
       end
@@ -80,6 +81,7 @@ class PdfImport::InvestmentRows
           price: price.to_s,
           amount: (difference.abs * price).round(2).to_s,
           name: I18n.t("imports.pdf_import.investment.adjustment_name", name: holding["name"].presence || ticker),
+          source_page: page_in_document(holding["page"]),
           currency: currency
         }
       end
@@ -118,6 +120,12 @@ class PdfImport::InvestmentRows
     def trade_name(trade, label)
       security = trade["name"].presence || trade["ticker"].presence
       security ? "#{label} #{security}" : label
+    end
+
+    # The model's page number, when the document has that page. The count is the job's: rows are
+    # also made in a request (another account chosen), which must not download the file.
+    def page_in_document(page)
+      page if page.is_a?(Integer) && page.between?(1, pdf_import.processing_progress["page_count"].to_i)
     end
 
     def format_date(date) = date.strftime(pdf_import.date_format)

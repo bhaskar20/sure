@@ -61,6 +61,19 @@ en:
         ai_show_filled: Show filled rows
         ai_show_all: Show all rows
         ai_filled_cell: Filled in by Sure. Check it against your file.
+        row_actions: Page and actions
+        source_page: Page %{page}
+        exclude_row: Leave this row out
+        include_row: Put this row back
+        excluded_count:
+          one: "%{count} row is left out and won't be imported."
+          other: "%{count} rows are left out and won't be imported."
+        show_excluded: Show left-out rows
+        show_included: Show rows to import
+        last_row: This is the only row left. To import nothing, delete the import instead.
+        sections:
+          trade: Trades
+          holding_adjustment: Position adjustments
     configurations:
       update:
         success: Import configured successfully.

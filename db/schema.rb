@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_26_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_26_150000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -1405,6 +1405,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_120000) do
     t.uuid "counterparty_untracked_account_id"
     t.string "original_name"
     t.string "ai_filled", default: [], null: false, array: true
+    t.boolean "excluded", default: false, null: false
+    t.integer "source_page"
     t.index ["counterparty_account_id"], name: "index_import_rows_on_counterparty_account_id"
     t.index ["counterparty_entry_id"], name: "index_import_rows_on_counterparty_entry_id"
     t.index ["counterparty_untracked_account_id"], name: "index_import_rows_on_counterparty_untracked_account_id"

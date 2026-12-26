@@ -452,7 +452,9 @@ class PdfImportTest < ActiveSupport::TestCase
     import.stubs(:pdf_uploaded?).returns(true)
     rows = import.rows_count
 
+    import.update_columns(processing_progress: { "stage" => "done", "page_count" => 5 })
     assert_enqueued_with(job: ProcessPdfJob) { assert import.reread!("auto") }
+    assert_equal [ "queued", 5 ], import.reload.processing_progress.values_at("stage", "page_count")
 
     assert import.reload.importing?
     assert_equal rows, import.rows_count, "nothing is cleared before the job starts"

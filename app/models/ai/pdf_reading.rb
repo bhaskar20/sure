@@ -204,12 +204,12 @@ class Ai::PdfReading
   def answer(generation_class, start: nil, cancelled: nil, accept: ->(_value) { true }, **args)
     attempts = []
     kept = nil
-    each_way(:auto, start:, attempts:, cancelled:, keep: -> { kept }) do |way, units|
-      result = generation_class.new(units:, file:, family:, user:, **args).call(plan: plan_for(way), cancelled:)
+    each_way(:auto, start:, attempts:, cancelled:, keep: -> { kept }) do |way, units, _source, untranscribed_pages|
+      result = generation_class.new(units:, file:, all_pages: untranscribed_pages.blank?, family:, user:, **args).call(plan: plan_for(way), cancelled:)
       result.value!
       raise Ai::Error::Upstream, "#{result.remaining.size} of #{units.size} units unanswered after an outage" if result.remaining.any?
 
-      accepted = result.skipped.empty? && accept.call(result.value)
+      accepted = result.skipped.empty? && untranscribed_pages.blank? && accept.call(result.value)
       attempts << { way:, passed: accepted }
       outcome = Outcome.new(value: result.value, way:, route: result.route, checks: Accepted.new(accepted), attempts:)
       return outcome if accepted
@@ -374,10 +374,13 @@ class Ai::PdfReading
       end
       raise Ai::Error::Unavailable, :no_text_layer if units.empty?
 
-      # A blank text page can be a scan with no text layer. It isn't in skipped or remaining, so
+      # A blank text page can be a scan with no text layer, unless it draws nothing. It isn't in skipped or remaining, so
       # report it here or a mixed PDF would be marked complete with transactions missing.
-      [ units, pages.join("\n"), blank_pages ]
+      [ units, pages.join("\n"), unread(blank_pages) ]
     end
+
+    # Of the pages without text, those that may hold something.
+    def unread(pages) = pages.empty? ? pages : pages - file.empty_page_numbers
 
     # A unit that starts below its date heading (on the next page, or after a cut) gets it as a
     # first line, or its transactions would have no date.
@@ -428,7 +431,7 @@ class Ai::PdfReading
         untranscribed << number unless text
         text || ""
       end
-      transcription = Transcription.new(pages:, untranscribed_pages: untranscribed)
+      transcription = Transcription.new(pages:, untranscribed_pages: unread(untranscribed))
       # A scan whose every page failed is no text layer: don't cache it, so Auto can try another
       # way (and a later call can retry) rather than reusing an empty transcription.
       @transcription = transcription if pages.any?(&:present?)

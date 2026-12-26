@@ -27,7 +27,7 @@ class YnabImport < Import
   end
 
   def generate_rows_from_csv
-    rows.destroy_all
+    clear_rows!
 
     mapped_rows = csv_rows.map.with_index(1) do |row, index|
       {

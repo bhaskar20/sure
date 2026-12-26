@@ -27,7 +27,7 @@ class QifImport < Import
   def generate_rows_from_csv
     detect_and_set_qif_date_format! unless column_mappings&.key?("qif_date_format")
 
-    rows.destroy_all
+    clear_rows!
 
     generate_transaction_rows
     generate_investment_rows
@@ -125,9 +125,10 @@ class QifImport < Import
     family.accounts.where(name: names).pluck(:id)
   end
 
-  # Unique categories used across all rows (blank entries excluded).
-  def row_categories
-    (rows.distinct.pluck(:category) + selected_split_categories).reject(&:blank?).uniq.sort
+  # Unique categories used across the rows to import (blank entries excluded), or across every row
+  # with those left out too, for the user to choose from.
+  def row_categories(include_excluded: false)
+    ((include_excluded ? all_rows : rows).distinct.pluck(:category) + selected_split_categories(include_excluded:)).reject(&:blank?).uniq.sort
   end
 
   # Returns true if the QIF file contains any split transactions.
@@ -143,9 +144,9 @@ class QifImport < Import
     @split_categories = parsed_split_categories
   end
 
-  # Unique tags used across all rows (blank entries excluded).
-  def row_tags
-    (rows.flat_map(&:tags_list) + selected_split_tags).uniq.reject(&:blank?).sort
+  # Unique tags, as for row_categories.
+  def row_tags(include_excluded: false)
+    ((include_excluded ? all_rows : rows).flat_map(&:tags_list) + selected_split_tags(include_excluded:)).uniq.reject(&:blank?).sort
   end
 
   # True once the category/tag selection step has been completed
@@ -190,26 +191,30 @@ class QifImport < Import
       @parsed_transaction_by_source_row_number ||= parsed_transactions_with_splits.each.with_index(1).to_h { |trn, index| [ index, trn ] }
     end
 
-    def parsed_split_categories
-      parsed_transactions_with_splits.flat_map { |trn| trn.split_lines.to_a.map(&:category) }.reject(&:blank?).uniq.sort
+    def split_transactions_for(include_excluded:)
+      return parsed_transactions_with_splits if include_excluded
+
+      parsed_transaction_by_source_row_number.except(*excluded_rows.pluck(:source_row_number)).values
     end
 
-    def parsed_split_tags
-      parsed_transactions_with_splits.flat_map { |trn| trn.split_lines.to_a.flat_map(&:tags) }
+    def parsed_split_categories(transactions = parsed_transactions_with_splits)
+      transactions.flat_map { |trn| trn.split_lines.to_a.map(&:category) }.reject(&:blank?).uniq.sort
     end
 
-    def selected_split_categories
+    def parsed_split_tags(transactions = parsed_transactions_with_splits)
+      transactions.flat_map { |trn| trn.split_lines.to_a.flat_map(&:tags) }
+    end
+
+    def selected_split_categories(include_excluded:)
+      categories = parsed_split_categories(split_transactions_for(include_excluded:))
       selected = column_mappings&.dig("qif_selected_categories")
-      return parsed_split_categories unless selected
-
-      parsed_split_categories & selected
+      selected ? categories & selected : categories
     end
 
-    def selected_split_tags
+    def selected_split_tags(include_excluded:)
+      tags = parsed_split_tags(split_transactions_for(include_excluded:))
       selected = column_mappings&.dig("qif_selected_tags")
-      return parsed_split_tags unless selected
-
-      parsed_split_tags & selected
+      selected ? tags & selected : tags
     end
 
     def investment_account?

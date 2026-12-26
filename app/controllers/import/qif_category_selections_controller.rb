@@ -11,9 +11,8 @@ class Import::QifCategorySelectionsController < ApplicationController
     valid_formats         = @import.valid_date_formats_with_preview
     @date_formats         = valid_formats.map { |f| [ f[:label], f[:format] ] }
     @date_previews        = valid_formats.each_with_object({}) { |f, h| h[f[:format]] = f[:preview] }
-    @categories           = @import.row_categories
-    @tags                 = @import.row_tags
-    @category_counts      = @import.rows.group(:category).count.reject { |k, _| k.blank? }
+    @categories, @tags    = offered
+    @category_counts      = @import.all_rows.group(:category).count.reject { |k, _| k.blank? }
     @tag_counts           = compute_tag_counts
     @split_categories      = @import.split_categories
     @has_split_transactions = @import.has_split_transactions?
@@ -24,7 +23,7 @@ class Import::QifCategorySelectionsController < ApplicationController
   def update
     # If the user changed the date format, re-generate rows with the new format.
     if selection_params[:date_format].present? && selection_params[:date_format] != @import.qif_date_format
-      offered_lists = [ @import.row_categories, @import.row_tags ]
+      offered_lists = offered
 
       # The rows are rebuilt from the file, so a selection saved for the old
       # rows no longer applies; it would also hide split categories and tags
@@ -37,14 +36,13 @@ class Import::QifCategorySelectionsController < ApplicationController
       # The form only listed what the rows held with the old format. If the
       # lists differ now, show them again so the user can choose from all
       # categories and tags before anything is cleared.
-      if [ @import.row_categories, @import.row_tags ] != offered_lists
+      if offered != offered_lists
         flash[:qif_selection_list_changed] = true
         redirect_to import_qif_category_selection_path(@import) and return
       end
     end
 
-    all_categories = @import.row_categories
-    all_tags       = @import.row_tags
+    all_categories, all_tags = offered
 
     selected_categories = Array(selection_params[:categories]).reject(&:blank?)
     selected_tags       = Array(selection_params[:tags]).reject(&:blank?)
@@ -61,12 +59,12 @@ class Import::QifCategorySelectionsController < ApplicationController
 
       # Clear category on rows whose category was deselected
       if deselected_categories.any?
-        @import.rows.where(category: deselected_categories).update_all(category: "")
+        @import.all_rows.where(category: deselected_categories).update_all(category: "")
       end
 
       # Strip deselected tags from any row that carries them
       if deselected_tags.any?
-        @import.rows.where.not(tags: [ nil, "" ]).find_each do |row|
+        @import.all_rows.where.not(tags: [ nil, "" ]).find_each do |row|
           remaining    = row.tags_list - deselected_tags
           remaining.reject!(&:blank?)
           updated_tags = remaining.join("|")
@@ -90,9 +88,15 @@ class Import::QifCategorySelectionsController < ApplicationController
       end
     end
 
+    # Rows left out are offered and cleared with the rest, so putting one back can't bring back a
+    # category or tag the user deselected.
+    def offered
+      [ @import.row_categories(include_excluded: true), @import.row_tags(include_excluded: true) ]
+    end
+
     def compute_tag_counts
       counts = Hash.new(0)
-      @import.rows.each do |row|
+      @import.all_rows.each do |row|
         row.tags_list.each { |tag| counts[tag] += 1 unless tag.blank? }
       end
       counts

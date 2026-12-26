@@ -601,7 +601,9 @@ Rails.application.routes.draw do
     resource :confirm, only: :show, module: :import
     resource :qif_category_selection, only: %i[show update], module: :import
 
-    resources :rows, only: %i[show update], module: :import
+    resources :rows, only: %i[show update], module: :import do
+      resource :exclusion, only: %i[create destroy], module: :rows
+    end
     resources :mappings, only: :update, module: :import
   end
 

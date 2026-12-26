@@ -2061,4 +2061,15 @@ class QifImportTest < ActiveSupport::TestCase
     assert_equal "2026-06-12", mdy[:preview]
     assert_includes formats.map { |f| f[:format] }, "%d.%m.%Y"
   end
+
+  test "a split transaction left out brings no categories, but can still be chosen from" do
+    @import.update!(raw_file_str: QIF_WITH_SPLITS)
+    @import.generate_rows_from_csv
+    @import.sync_mappings
+    @import.exclude_row!(@import.rows.find_by!(name: "Grocery & Hardware Store"), true)
+
+    assert_equal [ "Utilities" ], @import.row_categories
+    assert_equal [ "Utilities" ], @import.mappings.where(type: "Import::CategoryMapping").pluck(:key).compact_blank
+    assert_includes @import.row_categories(include_excluded: true), "Household"
+  end
 end

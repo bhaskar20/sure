@@ -63,6 +63,14 @@ class PdfImport::InvestmentRowsTest < ActiveSupport::TestCase
     assert_empty PdfImport::InvestmentRows.new(@import).attributes
   end
 
+  test "a page the document doesn't have is dropped" do
+    @import.update_columns(processing_progress: { "page_count" => 3 })
+    pages = [ 3, 4, 0, 2**40, nil ]
+    read(holdings: [], trades: pages.each_with_index.map { |page, i| trade("2024-03-1#{i}", "buy", "AAPL", 2).merge("page" => page) })
+
+    assert_equal [ 3, nil, nil, nil, nil ], PdfImport::InvestmentRows.new(@import).attributes.first(5).pluck(:source_page)
+  end
+
   private
     def read(holdings:, trades:)
       @import.update!(extracted_data: { "investment" => { "currency" => "USD", "statement_date" => "2024-03-31", "total_value" => 5000,
