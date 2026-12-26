@@ -830,6 +830,21 @@ en:
         loan_terms: "Interest rate %{rate}%. Publishing fills in loan details the account doesn't have yet."
         publish: Publish Balance
         review: Review Balance
+      payment:
+        payslip_notes: "Gross pay %{gross}, deductions %{deductions}"
+        ready_for_review_description:
+          payslip: This payslip's pay isn't in this account yet. Review and publish it to add it as income, with the payslip attached.
+          receipt: This receipt's purchase isn't in this account yet. Review and publish it to add it, with the receipt attached.
+        publish:
+          payslip: Publish Income
+          receipt: Publish Purchase
+      bill:
+        ready_for_review_description: Publishing adds this bill to your bills, so Sure can track when it's due and match its payments.
+        label: Bill
+        summary: "%{amount} to %{payee}, due %{date}, %{frequency}"
+        no_account: An account is optional; choose one if this bill is paid from it.
+        publish: Add Bill
+        review: Review Bill
       view_summary: View import summary
       already_recorded_note:
         one: "%{count} was already in this account and was matched to the statement."

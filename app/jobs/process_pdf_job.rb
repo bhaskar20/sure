@@ -87,11 +87,21 @@ class ProcessPdfJob < ApplicationJob
         pdf_import.advance_progress!("extracting", reread_token:)
         return unless pdf_import.extract_balance(reread_token:, cancelled:)
         return unless pdf_import.with_claim(reread_token) { pdf_import.generate_rows_from_extracted_data; true }
+      elsif pdf_import.payment_document? || pdf_import.bill_document?
+        pdf_import.advance_progress!("extracting", reread_token:)
+        return unless pdf_import.extract_payment_document(reread_token:, cancelled:)
+
+        pdf_import.advance_progress!("matching", reread_token:)
+        return unless pdf_import.with_claim(reread_token) { pdf_import.generate_rows_from_extracted_data; true }
+        if pdf_import.payment_document?
+          return unless categorize_rows(pdf_import, reread_token:, cancelled:)
+          return unless pdf_import.with_claim(reread_token) { pdf_import.sync_mappings; true }
+        end
       end
 
       # Statements and investment statements with rows go to pending for user review/publish
       # Other document types are marked complete (no further action needed)
-      importable = statement_with_transactions?(document_type) || pdf_import.investment_document? || pdf_import.balance_document?
+      importable = statement_with_transactions?(document_type) || pdf_import.importable_document?
       final_status = importable && pdf_import.rows_count > 0 ? :pending : :complete
       return unless pdf_import.with_claim(reread_token) { pdf_import.update!(status: final_status, reread_token: nil, processing_progress: pdf_import.finished_progress) }
 

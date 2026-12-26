@@ -276,6 +276,27 @@ class ProcessPdfJobTest < ActiveJob::TestCase
     assert_equal %w[document_analysis balance_statement], requests.map(&:schema_name)
   end
 
+  test "reads a bill into one bill row for review" do
+    attach_pdf!(@import)
+    @import.stubs(:send_next_steps_email)
+    use_ai_routes(embed: [])
+    requests = stub_ai(:extract_pdf) do |request|
+      if request.schema_name == "document_analysis"
+        { document_type: "bill", summary: "An electricity bill", data_kinds: { bills: true }, extracted_data: nil }
+      else
+        { counterparty: "City Power", currency: "USD", document_date: "2024-03-01", amount: 84.2, gross_pay: nil, total_deductions: nil,
+          net_pay: nil, due_date: "2024-03-20", frequency: "monthly", account_reference: nil, payment_url: nil, description: "Electricity", page: 1 }
+      end
+    end
+
+    ProcessPdfJob.perform_now(@import)
+
+    @import.reload
+    assert_equal "pending", @import.status
+    assert_equal [ "City Power" ], @import.rows.map(&:name)
+    assert_equal %w[document_analysis payment_document], requests.map(&:schema_name)
+  end
+
   test "rows with no category get one from the family's when its AI categorization is on" do
     attach_pdf!(@import)
     @import.stubs(:send_next_steps_email)
