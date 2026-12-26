@@ -578,9 +578,9 @@ en:
       import_sure_description: Full-export .ndjson file
       import_file: Import document
       import_file_description: AI-powered analysis for PDFs and searchable file upload
-      import_file_description_batch:
-        one: "AI-powered analysis for PDFs and searchable file upload. Choose up to %{count} PDF at once."
-        other: "AI-powered analysis for PDFs and searchable file upload. Choose up to %{count} PDFs at once."
+      import_file_batch:
+        one: "You can choose up to %{count} PDF at once."
+        other: "You can choose up to %{count} PDFs at once."
       requires_account: Import accounts first to unlock this option.
       failed_documents_title: "Some documents couldn't be indexed"
       failed_documents_description: "They aren't searchable. Upload them again to retry."
@@ -601,6 +601,7 @@ en:
         one: "%{count} PDF is being read. Each one gets its own import to review."
         other: "%{count} PDFs are being read. Each one gets its own import to review."
       batch_failed: "Not added: %{files}"
+      batch_not_queued: already in your imports, or it couldn't be queued
       pdf_processing: Your PDF is being processed. You will receive an email when analysis is complete.
       invalid_pdf: The uploaded file is not a valid PDF.
       missing_upload: We didn't receive your file. Please try uploading it again.

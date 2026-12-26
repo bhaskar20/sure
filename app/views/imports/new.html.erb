@@ -166,7 +166,10 @@
                           <%= t(".import_file") %>
                         </span>
                         <span class="text-xs text-secondary">
-                          <%= pdf_import ? t(".import_file_description_batch", count: Import::MAX_PDF_BATCH) : t(".import_file_description") %>
+                          <%= t(".import_file_description") %>
+                          <% if pdf_import %>
+                            <span class="block"><%= t(".import_file_batch", count: Import::MAX_PDF_BATCH) %></span>
+                          <% end %>
                         </span>
                       </div>
                     </div>

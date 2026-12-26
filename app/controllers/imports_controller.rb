@@ -323,22 +323,25 @@ class ImportsController < ApplicationController
       return redirect_to new_import_path, alert: t("imports.create.batch_only_pdfs") unless files.all? { valid_pdf_file?(_1) }
 
       results = files.map { |file| [ file, *start_pdf_import(file) ] }
-      failed = results.filter_map { |file, _, error| "#{file.original_filename} (#{error})" if error }
-      started = results.filter_map { |_, pdf_import, _| pdf_import }.uniq
+      # A file imported before opens its earlier import when it's uploaded alone; here it's named.
+      failed = results.filter_map do |file, _, error, queued|
+        reason = error || (t("imports.create.batch_not_queued") unless queued)
+        "#{file.original_filename} (#{reason})" if reason
+      end
+      started = results.select { |_, _, _, queued| queued }
       flash[:alert] = t("imports.create.batch_failed", files: failed.join("; ").truncate(500)) if failed.any?
       return redirect_to new_import_path if started.empty?
 
       redirect_to imports_path, notice: t("imports.create.batch_processing", count: started.size)
     end
 
-    # The import made from the file, or nil and why there is none.
+    # The import made from the file and nil, or nil and why there is none; then whether its reading was queued.
     def start_pdf_import(file)
       return nil, t("imports.create.pdf_too_large", max_size: Import::MAX_PDF_SIZE / 1.megabyte) if file.size > Import::MAX_PDF_SIZE
 
       pdf_import = PdfImport.create_from_upload!(family: Current.family, file: file, user: Current.user,
                                                  read_as: import_params[:read_as])
-      pdf_import.process_with_ai_later
-      [ pdf_import, nil ]
+      [ pdf_import, nil, pdf_import.process_with_ai_later ]
     rescue AccountStatement::DuplicateUploadError
       [ nil, t("imports.create.duplicate_pdf_unavailable") ]
     rescue AccountStatement::InvalidUploadError

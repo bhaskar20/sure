@@ -269,6 +269,9 @@ Expected areas; refine before building.
   - **ISIN-only positions:** `PdfImport::IsinTickers` fills a missing ticker from
     the statement's other rows, then the securities providers. A result must
     carry the ISIN, or be the only ticker found; otherwise it stays blank.
+    The listing the account already holds wins, and no adjustment is proposed
+    while the account holds something the statement doesn't list, since that may
+    be the same fund under another ticker.
   - **CSV reading** is its own AI feature, `read_csv`, with its own disclosure
     and usage, on the models chosen for `extract_pdf`.
   - **CSV sample:** sending the first 25 lines to a hosted provider is

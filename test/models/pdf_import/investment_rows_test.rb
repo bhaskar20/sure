@@ -53,6 +53,34 @@ class PdfImport::InvestmentRowsTest < ActiveSupport::TestCase
     assert_empty PdfImport::InvestmentRows.new(@import).attributes
   end
 
+  test "a position found by ISIN is the listing the account holds, on its exchange" do
+    @import.update!(account: @account)
+    securities(:aapl).update!(exchange_operating_mic: "XNAS")
+    read(holdings: [ holding(nil, 15).merge(listings: [ listing("APC", "XETR"), listing("AAPL", "XFRA") ]) ], trades: [])
+
+    row = PdfImport::InvestmentRows.new(@import).attributes.sole
+
+    assert_equal [ "AAPL", "XNAS", "5.0" ], row.values_at(:ticker, :exchange_operating_mic, :qty)
+  end
+
+  test "a position found by ISIN is left out while the account holds something the statement doesn't list" do
+    @import.update!(account: @account)
+    found = holding(nil, 4).merge(listings: [ listing("VWCE", "XETR") ])
+
+    read(holdings: [ found ], trades: [])
+    assert_empty PdfImport::InvestmentRows.new(@import).attributes, "AAPL here may be that security"
+
+    read(holdings: [ holding("AAPL", 10), found ], trades: [])
+    assert_equal %w[VWCE XETR], PdfImport::InvestmentRows.new(@import).attributes.sole.values_at(:ticker, :exchange_operating_mic)
+  end
+
+  test "a position listed by ticker and again by ISIN is adjusted once" do
+    @import.update!(account: @account)
+    read(holdings: [ holding("AAPL", 15), holding(nil, 15).merge(listings: [ listing("AAPL", "XNAS") ]) ], trades: [])
+
+    assert_equal 5, PdfImport::InvestmentRows.new(@import).attributes.sole[:qty].to_d
+  end
+
   test "a trade the account already has is not listed again" do
     @import.update!(account: @account)
     entry = @account.entries.create!(date: Date.new(2024, 3, 10), name: "Buy AAPL", amount: 200, currency: "USD",
@@ -72,6 +100,8 @@ class PdfImport::InvestmentRowsTest < ActiveSupport::TestCase
   end
 
   private
+    def listing(ticker, mic) = { ticker:, exchange_operating_mic: mic }
+
     def read(holdings:, trades:)
       @import.update!(extracted_data: { "investment" => { "currency" => "USD", "statement_date" => "2024-03-31", "total_value" => 5000,
                                                           "holdings" => holdings, "trades" => trades } })

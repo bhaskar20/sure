@@ -34,7 +34,7 @@ class PdfImport::InvestmentRows
     end
 
     def trade_rows
-      Array(data["trades"]).filter_map do |trade|
+      entries("trades").filter_map do |trade|
         label = LABELS[trade["type"].to_s]
         date = parse_date(trade["date"])
         next unless label && date
@@ -45,7 +45,7 @@ class PdfImport::InvestmentRows
           resource_type: TRADE,
           entity_type: label,
           date: format_date(date),
-          ticker: trade["ticker"].to_s.strip.upcase.presence,
+          ticker: ticker_of(trade),
           exchange_operating_mic: trade["exchange_operating_mic"],
           qty: (security_trade ? trade["quantity"].to_d.abs : 0).to_s,
           price: (security_trade ? trade["price"].to_d : 0).to_s,
@@ -60,8 +60,11 @@ class PdfImport::InvestmentRows
     def adjustment_rows(trades)
       return [] unless statement_date
 
-      Array(data["holdings"]).filter_map do |holding|
-        ticker = holding["ticker"].to_s.strip.upcase.presence
+      holdings = entries("holdings")
+      printed = holdings.select { _1["listings"].blank? }.filter_map { ticker_of(_1) }
+      # A position listed twice, once by ticker and once by ISIN, is one position.
+      holdings.reject { _1["listings"].present? && ticker_of(_1).in?(printed) }.filter_map do |holding|
+        ticker = ticker_of(holding)
         quantity = holding["quantity"]&.to_d
         next unless ticker && quantity
 
@@ -86,6 +89,42 @@ class PdfImport::InvestmentRows
           source_page: page_in_document(holding["page"]),
           currency: currency
         }
+      end
+    end
+
+    def ticker_of(entry) = entry["ticker"].to_s.strip.upcase.presence
+
+    # The statement's holdings or trades, those found by ISIN given the listing they are taken to be.
+    def entries(key)
+      Array(data[key]).map { |entry| entry["listings"].present? ? entry.merge(listing_for(entry["listings"]).to_h) : entry }
+    end
+
+    # The same security can trade under several tickers, so the one the account already holds is it.
+    # When the account holds something the statement doesn't account for, that may be this security
+    # under a ticker nobody listed: then none is taken, rather than adding the position twice.
+    def listing_for(listings)
+      return listings.first unless account
+
+      tickers = listings.pluck("ticker")
+      held = held_securities.select { |ticker, _| ticker.in?(tickers) }
+      return { "ticker" => held.first.first, "exchange_operating_mic" => held.first.last } if held.one?
+
+      listings.first if held.empty? && unexplained_holdings.empty?
+    end
+
+    # [ticker, exchange] of each security the account holds on the statement date, or ever when the
+    # statement has no date.
+    def held_securities
+      @held_securities ||= account.holdings.joins(:security).where(date: ..(statement_date || Date.current))
+                                  .order(:security_id, date: :desc)
+                                  .pluck(:security_id, "UPPER(securities.ticker)", "securities.exchange_operating_mic", :qty)
+                                  .uniq(&:first).select { _1.last.to_d.nonzero? }.map { _1[1, 2] }
+    end
+
+    def unexplained_holdings
+      @unexplained_holdings ||= begin
+        stated = %w[holdings trades].flat_map { Array(data[_1]) }.flat_map { [ ticker_of(_1), *Array(_1["listings"]).pluck("ticker") ] }
+        held_securities.map(&:first) - stated
       end
     end
 

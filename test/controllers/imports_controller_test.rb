@@ -313,7 +313,7 @@ class ImportsControllerTest < ActionDispatch::IntegrationTest
     bad = Rack::Test::UploadedFile.new(StringIO.new("%PDF-1.4 other"), "application/pdf", original_filename: "bad.pdf")
     PdfImport.stubs(:create_from_upload!).with { |file:, **| file.original_filename == "bad.pdf" }.raises(AccountStatement::InvalidUploadError.new("invalid"))
     PdfImport.stubs(:create_from_upload!).with { |file:, **| file.original_filename != "bad.pdf" }.returns(imports(:pdf))
-    PdfImport.any_instance.expects(:process_with_ai_later).once
+    PdfImport.any_instance.expects(:process_with_ai_later).once.returns(true)
 
     post imports_url, params: { import: { type: "DocumentImport", import_file: [ pdf_upload, bad ] } }
 
@@ -331,6 +331,28 @@ class ImportsControllerTest < ActionDispatch::IntegrationTest
     end
 
     assert_redirected_to imports_url
+  end
+
+  test "a file sent twice is read once and named" do
+    use_ai_routes
+
+    assert_difference "PdfImport.count", 1 do
+      post imports_url, params: { import: { type: "DocumentImport", import_file: [ pdf_upload, pdf_upload ] } }
+    end
+
+    assert_equal I18n.t("imports.create.batch_processing", count: 1), flash[:notice]
+    assert_match I18n.t("imports.create.batch_not_queued"), flash[:alert]
+  end
+
+  test "reading again a document over the page limit keeps the current reading" do
+    use_ai_routes
+    import = imports(:pdf_with_rows)
+    PdfImport.any_instance.stubs(:pdf_uploaded?).returns(true)
+    Ai::PdfReading.any_instance.stubs(:page_count).returns(PdfImport::MAX_PAGES + 1)
+
+    assert_no_difference -> { import.rows.count } do
+      assert_not import.reread!("auto")
+    end
   end
 
   test "a batch takes only PDFs, and only so many" do
@@ -407,7 +429,7 @@ class ImportsControllerTest < ActionDispatch::IntegrationTest
     use_ai_routes
     import = imports(:pdf_with_rows)
     PdfImport.any_instance.stubs(:pdf_uploaded?).returns(true)
-    PdfImport.any_instance.stubs(:pdf_reading).returns(stub(usable?: true))
+    PdfImport.any_instance.stubs(:pdf_reading).returns(stub(usable?: true, page_count: 1))
 
     assert_enqueued_with(job: ProcessPdfJob) do
       post reread_import_url(import), params: { import: { read_as: "text" } }

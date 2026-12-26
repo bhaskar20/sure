@@ -608,6 +608,7 @@ class PdfImport < Import
     return false unless pdf_uploaded?
     begin
       return false if read_as != "auto" && !pdf_reading.usable?(read_as)   # this file can't be read that way
+      return false if pdf_reading.page_count.to_i > MAX_PAGES   # the job would drop the current reading, then refuse
     rescue Ai::Error::Unavailable   # the last route was removed after the form was shown
       return false
     end
