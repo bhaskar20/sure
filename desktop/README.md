@@ -105,9 +105,10 @@ and auto-categorization, so prompts never leave the machine:
 
 - Pick a model from a short catalog (Qwen3 4B Instruct is recommended; Qwen3
   1.7B for older machines; Llama 3.2 3B; Qwen3 8B for 16 GB+ machines; Muse
-  Glimmer 1.5 30B at 2-bit, about 12 GB in use, for 24 GB+ machines) or add any
-  GGUF by `https://` URL or file path. Catalog downloads are checked
-  against pinned sizes and SHA-256s; every model file must have a GGUF header.
+  Glimmer 1.5 30B at 2-bit, about 12 GB in use, for 24 GB+ machines; Qwen4 35B
+  A3B at 3-bit, about 16 GB in use, for 32 GB+ machines) or add any GGUF by
+  `https://` URL or file path. Catalog downloads are checked against pinned
+  sizes and SHA-256s; every model file must have a GGUF header.
 - Models live in `local/models/` in the data folder; nothing is bundled.
 - While on, `llama-server` serves the model on 127.0.0.1 with a generated API
   key, and the launcher points Sure's OpenAI-compatible provider at it
@@ -122,9 +123,14 @@ and auto-categorization, so prompts never leave the machine:
   about 40 s (most of it processing Sure's 14K-token prompt), and
   categorizes a batch of transactions in about 30 s.
 - Muse Glimmer 1.5 on an M1 Max reads about 120 tokens a second and writes
-  about 13, so a first answer on Sure's 14K-token prompt takes 2 to 3 minutes.
-  llama.cpp b11972 ignores JSON schemas for it, so structured output depends on
-  the prompt asking for JSON.
+  about 13. llama.cpp (b11972 and b13171) ignores JSON schemas for it, so
+  structured output depends on the prompt asking for JSON.
+- Qwen4 35B A3B on the same Mac reads about 560 tokens a second and writes about
+  47, and follows JSON schemas. It is a 37 GB download in two files;
+  llama-server reads the second one, a lookup table, from disk as needed.
+- With the demo family's data, the assistant's first request was about 26K
+  tokens and the one after its tool calls about 30K: roughly 45 s to read with
+  Qwen4 and 3 to 4 minutes with Muse Glimmer.
 
 ### Troubleshooting
 If startup fails, the window shows the error and the logs folder

@@ -2,7 +2,7 @@
 //! serves it with the bundled llama-server: checksum verification, API-key
 //! auth, and an OpenAI-style tool call like Sure's assistant makes.
 //!
-//! Needs a built runtime and a 1.3 GB download, so it only runs on request:
+//! Needs a built runtime and a download (1.3 GB for the smallest model), so it only runs on request:
 //!
 //!   SURE_RUNTIME_DIR=$PWD/../runtime SURE_TEST_LOCAL_AI=1 \
 //!     cargo test --test local_ai_server_test -- --nocapture
@@ -35,7 +35,7 @@ fn downloads_serves_and_answers_tool_calls() {
     if !ai.view().models.iter().any(|m| m.id == model.id && m.downloaded) {
         let (tx, rx) = mpsc::channel();
         ai.download(model.id, move |_| tx.send(()).unwrap()).unwrap();
-        if rx.recv_timeout(Duration::from_secs(1800)).is_err() {
+        if rx.recv_timeout(Duration::from_secs(7200)).is_err() {
             panic!("download failed: {:?}", ai.view().download);
         }
     }

@@ -36,7 +36,17 @@ const MAX_CONTEXT: u32 = 131_072;
 pub const MAX_RESPONSE_TOKENS: u32 = 8_192;
 const _: () = assert!(MAX_RESPONSE_TOKENS <= MIN_CONTEXT / 4);
 
-/// A model offered in Preferences, pinned to an exact file and checksum.
+/// One more file a split GGUF needs next to its first one. llama-server finds
+/// it by name, so `file` can differ from the name in the URL.
+#[derive(Clone, Debug, Serialize)]
+pub struct ModelPart {
+    pub url: &'static str,
+    pub file: &'static str,
+    pub size: u64,
+    pub sha256: &'static str,
+}
+
+/// A model offered in Preferences, pinned to exact files and checksums.
 #[derive(Clone, Debug, Serialize)]
 pub struct CatalogModel {
     pub id: &'static str,
@@ -46,6 +56,8 @@ pub struct CatalogModel {
     pub file: &'static str,
     pub size: u64,
     pub sha256: &'static str,
+    /// The rest of a split model; empty when it is a single file.
+    pub extra: &'static [ModelPart],
     pub license: &'static str,
     /// Rough memory the model needs while running, for the UI.
     pub ram_gb: u32,
@@ -68,6 +80,7 @@ pub const CATALOG: &[CatalogModel] = &[
         file: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
         size: 2_497_281_120,
         sha256: "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+        extra: &[],
         license: "Apache-2.0",
         ram_gb: 7,
         recommended: true,
@@ -82,6 +95,7 @@ pub const CATALOG: &[CatalogModel] = &[
         file: "Qwen3-1.7B-Q4_K_M.gguf",
         size: 1_282_439_264,
         sha256: "d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5",
+        extra: &[],
         license: "Apache-2.0",
         ram_gb: 5,
         recommended: false,
@@ -96,6 +110,7 @@ pub const CATALOG: &[CatalogModel] = &[
         file: "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
         size: 2_019_377_696,
         sha256: "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
+        extra: &[],
         license: "Llama 3.2 Community License",
         ram_gb: 6,
         recommended: false,
@@ -110,6 +125,7 @@ pub const CATALOG: &[CatalogModel] = &[
         file: "Qwen3-8B-Q4_K_M.gguf",
         size: 5_027_783_488,
         sha256: "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+        extra: &[],
         license: "Apache-2.0",
         ram_gb: 11,
         recommended: false,
@@ -124,6 +140,7 @@ pub const CATALOG: &[CatalogModel] = &[
         file: "Muse-Glimmer-1.5-30B-GSQ-RCO-IQ2_XS.gguf",
         size: 10_989_277_440,
         sha256: "06ad2611f6118d314d478f52d9b99bc74e58e6185b6f7fe923e3d97ce81f9484",
+        extra: &[],
         license: "Apache-2.0",
         ram_gb: 12,
         recommended: false,
@@ -133,7 +150,46 @@ pub const CATALOG: &[CatalogModel] = &[
         // MAX_RESPONSE_TOKENS so there is always room for the answer.
         server_args: &["--chat-template-kwargs", r#"{"reasoning_effort":"low"}"#, "--reasoning-budget", "1024"],
     },
+    CatalogModel {
+        id: "qwen4-35b-a3b-iq3-xxs",
+        name: "Qwen4 35B A3B (3-bit)",
+        description: "A large, capable model for machines with 32 GB of memory and 40 GB of free disk space.",
+        url: "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/main/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+        file: "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+        size: 15_537_914_144,
+        sha256: "6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033",
+        // The n-gram table: llama-server reads its rows from disk as needed, so
+        // it takes disk space but almost no memory.
+        extra: &[ModelPart {
+            url: "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/main/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
+            file: "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf",
+            size: 21_760_487_616,
+            sha256: "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e",
+        }],
+        license: "Apache-2.0",
+        ram_gb: 16,
+        recommended: false,
+        max_context: 1_048_576,
+        // Without any thinking it slips on sums; a short, capped think costs a
+        // few seconds and leaves room for the answer.
+        server_args: &["--chat-template-kwargs", r#"{"reasoning_effort":"low"}"#, "--reasoning-budget", "1024"],
+    },
 ];
+
+impl CatalogModel {
+    /// Everything there is to download, extra files included.
+    pub fn total_size(&self) -> u64 {
+        self.size + self.extra.iter().map(|p| p.size).sum::<u64>()
+    }
+}
+
+/// A file to download. Custom models have no pinned size or checksum.
+struct Part {
+    url: String,
+    dest: PathBuf,
+    size: Option<u64>,
+    sha256: Option<String>,
+}
 
 /// A model the user added: a GGUF downloaded from a URL, or a file on disk.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -307,8 +363,14 @@ impl LocalAi {
         }
     }
 
+    /// The files of a split catalog model beyond the one llama-server is given.
+    fn extra_paths(&self, id: &str) -> Vec<PathBuf> {
+        let extra = CATALOG.iter().find(|m| m.id == id).map_or(&[][..], |m| m.extra);
+        extra.iter().map(|p| self.models_dir().join(p.file)).collect()
+    }
+
     fn is_downloaded(&self, id: &str) -> bool {
-        self.model_path(id).is_some_and(|p| p.is_file())
+        self.model_path(id).is_some_and(|p| p.is_file()) && self.extra_paths(id).iter().all(|p| p.is_file())
     }
 
     pub fn view(&self) -> AiView {
@@ -319,7 +381,7 @@ impl LocalAi {
                 id: m.id.into(),
                 name: m.name.into(),
                 description: m.description.into(),
-                size: m.size,
+                size: m.total_size(),
                 license: m.license.into(),
                 ram_gb: m.ram_gb,
                 recommended: m.recommended,
@@ -518,6 +580,9 @@ impl LocalAi {
                     let _ = fs::remove_file(path);
                 }
             }
+            for path in self.extra_paths(id) {
+                let _ = fs::remove_file(path);
+            }
         }
         {
             let mut config = self.config.lock().unwrap();
@@ -539,27 +604,37 @@ impl LocalAi {
         if self.download.lock().unwrap().as_ref().is_some_and(|d| d.error.is_none()) {
             return Err("Another download is in progress.".into());
         }
-        let (url, file, size, sha256) = if let Some(m) = CATALOG.iter().find(|m| m.id == id) {
-            (m.url.to_string(), m.file.to_string(), Some(m.size), Some(m.sha256.to_string()))
+        let dir = self.models_dir();
+        let parts: Vec<Part> = if let Some(m) = CATALOG.iter().find(|m| m.id == id) {
+            std::iter::once((m.url, m.file, m.size, m.sha256))
+                .chain(m.extra.iter().map(|p| (p.url, p.file, p.size, p.sha256)))
+                .map(|(url, file, size, sha256)| Part {
+                    url: url.into(),
+                    dest: dir.join(file),
+                    size: Some(size),
+                    sha256: Some(sha256.into()),
+                })
+                .collect()
         } else {
             let config = self.config();
             let c = config.custom.iter().find(|m| m.id == id).ok_or("Unknown model")?;
             if !is_url(&c.source) {
                 return Err("This model is a file on disk; there is nothing to download.".into());
             }
-            (c.source.clone(), file_name_from_url(&c.source).ok_or("Bad model URL")?, None, None)
+            let file = file_name_from_url(&c.source).ok_or("Bad model URL")?;
+            vec![Part { url: c.source.clone(), dest: dir.join(file), size: None, sha256: None }]
         };
+        let total = parts.iter().filter_map(|p| p.size).sum();
         fs::create_dir_all(self.models_dir()).map_err(|e| e.to_string())?;
         *self.download.lock().unwrap() =
-            Some(DownloadView { id: id.into(), received: 0, total: size.unwrap_or(0), error: None });
+            Some(DownloadView { id: id.into(), received: 0, total, error: None });
         self.cancel.store(false, Ordering::SeqCst);
         self.changed();
 
         let ai = Arc::clone(self);
         let id = id.to_string();
         std::thread::spawn(move || {
-            let dest = ai.models_dir().join(&file);
-            match ai.fetch(&url, &dest, size, sha256.as_deref()) {
+            match ai.fetch_all(&parts) {
                 Ok(()) => {
                     *ai.download.lock().unwrap() = None;
                     // A first download becomes the active model.
@@ -594,16 +669,42 @@ impl LocalAi {
         self.changed();
     }
 
-    fn fetch(&self, url: &str, dest: &Path, size: Option<u64>, sha256: Option<&str>) -> Result<(), String> {
+    /// Fetch every file of a model. A failure keeps the finished files, so
+    /// trying again only fetches the rest; cancelling removes them, because
+    /// the model list has no way to delete part of a model.
+    fn fetch_all(&self, parts: &[Part]) -> Result<(), String> {
+        let mut done: u64 = 0;
+        for part in parts {
+            // A file only gets its final name once its checksum has matched.
+            let have = part.size.is_some() && fs::metadata(&part.dest).ok().map(|m| m.len()) == part.size;
+            if !have {
+                if let Err(e) = self.fetch(part, done) {
+                    if self.cancel.load(Ordering::SeqCst) {
+                        for p in parts {
+                            let _ = fs::remove_file(&p.dest);
+                        }
+                    }
+                    return Err(e);
+                }
+            }
+            done += part.size.unwrap_or(0);
+        }
+        Ok(())
+    }
+
+    /// Fetch one file. `done` is how much of the model earlier files make up.
+    fn fetch(&self, file: &Part, done: u64) -> Result<(), String> {
+        let Part { url, dest, size, sha256 } = file;
         let part = dest.with_extension("gguf.part");
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(20))
             .timeout_read(Duration::from_secs(60))
             .build();
         let resp = agent.get(url).call().map_err(|e| format!("Download failed: {e}"))?;
-        let total = size.or_else(|| resp.header("content-length").and_then(|v| v.parse().ok())).unwrap_or(0);
-        if let Some(d) = self.download.lock().unwrap().as_mut() {
-            d.total = total;
+        if size.is_none() {
+            if let Some(d) = self.download.lock().unwrap().as_mut() {
+                d.total = resp.header("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+            }
         }
         let mut reader = resp.into_reader();
         let mut out = File::create(&part).map_err(|e| format!("Could not write {}: {e}", part.display()))?;
@@ -626,7 +727,7 @@ impl LocalAi {
             received += n as u64;
             if last_report.elapsed() > Duration::from_millis(400) {
                 if let Some(d) = self.download.lock().unwrap().as_mut() {
-                    d.received = received;
+                    d.received = done + received;
                 }
                 self.changed();
                 last_report = Instant::now();
@@ -639,13 +740,13 @@ impl LocalAi {
             Err(msg)
         };
         if let Some(expected) = size {
-            if received != expected {
+            if received != *expected {
                 return fail(format!("Download incomplete ({received} of {expected} bytes)."));
             }
         }
         if let Some(expected) = sha256 {
             let actual = hex(&hasher.finalize());
-            if actual != expected {
+            if &actual != expected {
                 return fail("The downloaded file does not match its checksum.".into());
             }
         }
