@@ -37,9 +37,9 @@ LIBYAML_VERSION="${LIBYAML_VERSION:-0.2.5}"
 POSTGRES_VERSION="${POSTGRES_VERSION:-17.11.0}"   # zonky artifact version
 VALKEY_VERSION="${VALKEY_VERSION:-8.1.4}"
 LIBVIPS_PACKAGE_VERSION="${LIBVIPS_PACKAGE_VERSION:-1.3.4}"  # @img/sharp-libvips-darwin-*
-LLAMA_BUILD="${LLAMA_BUILD:-b11972}"                             # ggml-org/llama.cpp release
-LLAMA_SHA256_arm64="0b39e2cd18407c7f7582c7a9aa7a3328875aefbdef0d13d5f6c3f20dd11401ad"
-LLAMA_SHA256_x86_64="2b17ea5239d5de82c6490795355e830ff9405343d869bf19f16785e6ad07dc8d"
+LLAMA_BUILD="${LLAMA_BUILD:-b13171}"                             # ggml-org/llama.cpp release
+LLAMA_SHA256_arm64="2aabc6be47f7287c30c734c6af2118a765b8e1db17bde84af3a34c134561d84b"
+LLAMA_SHA256_x86_64="bae9cd399cb4d676a85c736edbc7c0ef4e186a5be615efd0b8d17bdaaff04b86"
 
 WORK="$DESKTOP/build/runtime-macos-$ARCH"
 OUT="$DESKTOP/runtime"
@@ -175,7 +175,7 @@ echo "==> llama-server ($LLAMA_BUILD)"
 case "$ARCH" in arm64) LLAMA_ASSET=macos-arm64 ;; x86_64) LLAMA_ASSET=macos-x64 ;; esac
 fetch "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_BUILD/llama-$LLAMA_BUILD-bin-$LLAMA_ASSET.tar.gz" "$WORK/src/llama-$LLAMA_BUILD.tar.gz"
 # Checksums are pinned for the default build; a different LLAMA_BUILD is unchecked.
-if [ "$LLAMA_BUILD" = b11972 ]; then
+if [ "$LLAMA_BUILD" = b13171 ]; then
   expected_sha="$(eval echo "\$LLAMA_SHA256_$ARCH")"
   echo "$expected_sha  $WORK/src/llama-$LLAMA_BUILD.tar.gz" | shasum -a 256 -c -
 fi

@@ -32,6 +32,11 @@ fn catalog_entries_are_pinned_https_gguf_files() {
         assert_eq!(m.sha256.len(), 64, "{}", m.id);
         assert!(m.sha256.chars().all(|c| c.is_ascii_hexdigit()), "{}", m.id);
         assert!(m.size > 100_000_000, "{}", m.id);
+        for p in m.extra {
+            assert!(p.url.starts_with("https://huggingface.co/"), "{}", m.id);
+            assert!(file_name_from_url(p.url).is_some() && p.file.ends_with(".gguf"), "{}", m.id);
+            assert!(p.sha256.len() == 64 && p.sha256.chars().all(|c| c.is_ascii_hexdigit()), "{}", m.id);
+        }
     }
     assert_eq!(CATALOG.iter().filter(|m| m.recommended).count(), 1);
 }
@@ -144,19 +149,47 @@ fn server_listens_on_loopback_with_the_alias_key_and_model_flags() {
 }
 
 #[test]
-fn muse_glimmer_fits_12_gb_and_leaves_room_to_answer() {
-    let root = temp_root("muse");
-    let ai = Arc::new(LocalAi::new(Some(fake_server(&root)), root).unwrap());
+fn muse_glimmer_fits_12_gb() {
     let muse = CATALOG.iter().find(|m| m.id.starts_with("muse-glimmer")).unwrap();
     assert!(muse.ram_gb <= 12);
     assert!(muse.size < 12_000_000_000, "the weights alone must leave room for the context");
+}
 
-    ai.select(muse.id).unwrap();
-    let args = ai.server_args(Path::new("/models/m.gguf"));
-    let value = |flag: &str| args[args.iter().position(|a| a == flag).unwrap() + 1].clone();
-    assert_eq!(value("--chat-template-kwargs"), r#"{"reasoning_effort":"low"}"#);
-    let budget: u32 = value("--reasoning-budget").parse().unwrap();
-    assert!(budget > 0 && budget <= MAX_RESPONSE_TOKENS / 4, "thinking can't use up the answer's tokens");
+#[test]
+fn models_that_think_leave_room_to_answer() {
+    let root = temp_root("thinking");
+    let ai = Arc::new(LocalAi::new(Some(fake_server(&root)), root).unwrap());
+    for prefix in ["muse-glimmer", "qwen4"] {
+        let model = CATALOG.iter().find(|m| m.id.starts_with(prefix)).unwrap();
+        ai.select(model.id).unwrap();
+        let args = ai.server_args(Path::new("/models/m.gguf"));
+        let value = |flag: &str| args[args.iter().position(|a| a == flag).unwrap() + 1].clone();
+        assert_eq!(value("--chat-template-kwargs"), r#"{"reasoning_effort":"low"}"#, "{prefix}");
+        let budget: u32 = value("--reasoning-budget").parse().unwrap();
+        assert!(budget > 0 && budget <= MAX_RESPONSE_TOKENS / 4, "thinking can't use up the answer's tokens");
+    }
+}
+
+#[test]
+fn split_models_need_every_file_and_are_deleted_whole() {
+    let root = temp_root("split");
+    let ai = Arc::new(LocalAi::new(Some(fake_server(&root)), root).unwrap());
+    let split = CATALOG.iter().find(|m| !m.extra.is_empty()).unwrap();
+    let extra = ai.models_dir().join(split.extra[0].file);
+    let row = || ai.view().models.into_iter().find(|m| m.id == split.id).unwrap();
+    assert_eq!(row().size, split.size + split.extra[0].size, "the list shows the whole download");
+    // llama-server derives the second file's name from the first one's.
+    assert_eq!(split.file.replace("-00001-of-", "-00002-of-"), split.extra[0].file);
+
+    ai.set_enabled(true).unwrap();
+    ai.select(split.id).unwrap();
+    fake_gguf(&ai.models_dir().join(split.file));
+    assert!(!row().downloaded && !ai.ready(), "half a model can't be used");
+    fake_gguf(&extra);
+    assert!(row().downloaded && ai.ready());
+
+    ai.delete(split.id).unwrap();
+    assert!(!extra.exists() && !ai.models_dir().join(split.file).exists());
 }
 
 #[test]

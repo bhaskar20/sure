@@ -21,8 +21,8 @@ $RubyVersion = (Get-Content (Join-Path $Repo ".ruby-version")).Trim()
 $RubyInstallerRelease = if ($env:RUBYINSTALLER_RELEASE) { $env:RUBYINSTALLER_RELEASE } else { "$RubyVersion-1" }
 $PostgresVersion = if ($env:POSTGRES_VERSION) { $env:POSTGRES_VERSION } else { "17.11.0" }
 $SharpVersion = if ($env:SHARP_WIN32_VERSION) { $env:SHARP_WIN32_VERSION } else { "0.35.5" }  # @img/sharp-win32-x64
-$LlamaBuild = if ($env:LLAMA_BUILD) { $env:LLAMA_BUILD } else { "b11972" }  # ggml-org/llama.cpp release
-$LlamaSha256 = "5f3fa9b3ec948e6cb1af3c8f1063fa39c79f58bb5dc9bb9dfb2db890d098508d"   # win-vulkan-x64, b11972
+$LlamaBuild = if ($env:LLAMA_BUILD) { $env:LLAMA_BUILD } else { "b13171" }  # ggml-org/llama.cpp release
+$LlamaSha256 = "71436f810fce3195ce5f90603184cc14da31f5401c60d1624ef8c723ff74a0cd"   # win-vulkan-x64, b13171
 
 $Work = Join-Path $Desktop "build\runtime-windows"
 $Out = Join-Path $Desktop "runtime"
@@ -130,7 +130,7 @@ if (-not $alive) { throw "valkey-server.exe exits when started with a config fil
 Write-Host "==> llama-server ($LlamaBuild)"
 $llamaZip = Join-Path $Work "src\llama-$LlamaBuild-win-vulkan-x64.zip"
 Fetch "https://github.com/ggml-org/llama.cpp/releases/download/$LlamaBuild/llama-$LlamaBuild-bin-win-vulkan-x64.zip" $llamaZip
-if ($LlamaBuild -eq "b11972" -and (Get-FileHash $llamaZip -Algorithm SHA256).Hash.ToLower() -ne $LlamaSha256) {
+if ($LlamaBuild -eq "b13171" -and (Get-FileHash $llamaZip -Algorithm SHA256).Hash.ToLower() -ne $LlamaSha256) {
   throw "llama.cpp download does not match its checksum"
 }
 $llamaTmp = Join-Path $Work "llama-extract"
