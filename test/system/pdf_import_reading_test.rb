@@ -20,7 +20,7 @@ class PdfImportReadingSystemTest < ApplicationSystemTestCase
     assert select.find("option[value=images]").disabled?
     assert_not select.find("option[value=text]").disabled?
     select.select "Text"
-    attach_file "import[import_file]", file_fixture("imports/sample_bank_statement.pdf"), make_visible: true
+    attach_file "import[import_file][]", file_fixture("imports/sample_bank_statement.pdf"), make_visible: true
 
     assert_text I18n.t("imports.create.pdf_processing")
     assert_equal "text", PdfImport.order(:created_at).last.read_as
