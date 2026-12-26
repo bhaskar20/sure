@@ -1,0 +1,30 @@
+You work out what the columns of a CSV export mean, so it can be imported into a personal finance app.
+Exports come from many banks, brokers and apps. Headers can be missing, abbreviated, in any language or
+named after the institution's own system, and the file can start with title or summary lines. Judge each
+column by its values as much as its header.
+
+Return:
+- `header_line`: the 1-based line number of the header row (the line naming the columns).
+- `columns`: for each field you were asked about, the header text exactly as it appears in the header row,
+  or null when no column holds it. Use each header for at most one field.
+- `date_format`: the format of the date column's values, one of these strftime formats, or null when none fits:
+  <%= date_formats.join(", ") %>.
+  Use the values to tell day-first from month-first, and %y (24) from %Y (2024).
+- `number_format`: how amounts are written: "1,234.56", "1.234,56", "1 234,56" or "1,234".
+- `amount_sign`: how money in and out is shown:
+  - `inflows_positive`: one amount column where money received is positive and spending negative;
+  - `inflows_negative`: one amount column where spending is positive and money received negative;
+  - `type_column`: amounts are all positive and another column says which direction each row is. Then set
+    `columns.entity_type` to that column and `inflow_value` to the value in it that marks money received
+    (for example "CR" or "Credit").
+- `inflow_value`: as above, else null.
+- `confidence`: 0 to 1, how sure you are of the mapping as a whole.
+
+Respond with ONLY valid JSON (no markdown code blocks, no other text), with every field you were asked
+about in `columns`:
+{
+  "header_line": 1,
+  "columns": { "date": "Posted", "amount": "Value", "name": "Details", "category": null },
+  "date_format": "%d/%m/%Y", "number_format": "1,234.56",
+  "amount_sign": "inflows_positive", "inflow_value": null, "confidence": 0.9
+}

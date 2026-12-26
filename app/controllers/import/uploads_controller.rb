@@ -36,6 +36,7 @@ class Import::UploadsController < ApplicationController
       @import.assign_attributes(raw_file_str: csv_str, col_sep: upload_params[:col_sep])
       @import.preset_for_uploaded_csv
       @import.save!(validate: false)
+      Import::ColumnInference.start_later(@import, user: Current.user)
 
       redirect_to import_configuration_path(@import, template_hint: true), notice: t("imports.create.csv_uploaded")
     else
@@ -46,7 +47,6 @@ class Import::UploadsController < ApplicationController
   end
 
   private
-
     def update_sure_import_upload
       uploaded = upload_params[:ndjson_file]
       unless uploaded.present?

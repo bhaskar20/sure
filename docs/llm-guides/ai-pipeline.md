@@ -106,7 +106,8 @@ flowchart LR
   (`users.ai_enabled`); a `family` feature needs `Family#ai_consented?`, which until families
   record consent means a family admin turned that switch on. Uploading a PDF for import is itself
   the request, so `extract_pdf`, and `embed` asked with no user (the upload's search copy), need
-  no switch. A background run without the family's consent fails with `no_family_consent` (the
+  no switch. Reading an uploaded CSV's columns runs on `extract_pdf` too, but a CSV imports without
+  AI, so `Import::ColumnInference` checks the user's switch itself. A background run without the family's consent fails with `no_family_consent` (the
   generation raises `Ai::Error::Unavailable`), so a rule run says why it changed nothing.
 - **An AI tool declares its feature** (`ai_feature :extract_pdf` on an `Assistant::Function`), so
   chat and MCP list it only while the feature is available.

@@ -11,6 +11,10 @@ class Import::ConfigurationsController < ApplicationController
     # PDF imports are auto-configured from AI extraction, skip to clean step
     redirect_to import_clean_path(@import) and return if @import.is_a?(PdfImport)
     redirect_to import_qif_category_selection_path(@import) and return if @import.is_a?(QifImport)
+    # A poll for the banner alone: the page around it would parse and render the whole file.
+    if turbo_frame_request_id == helpers.dom_id(@import, :column_inference)
+      return render partial: "import/configurations/column_inference", locals: { import: @import }
+    end
     return unless @import.is_a?(MonarchImport)
 
     redirect_to import_upload_path(@import) and return unless @import.uploaded?
@@ -24,10 +28,10 @@ class Import::ConfigurationsController < ApplicationController
       @import.apply_account_choices!(monarch_choices, target_accounts: monarch_target_accounts)
       redirect_to import_path(@import), notice: t(".monarch_success")
     elsif params[:refresh_only]
-      @import.update!(rows_to_skip: params.dig(:import, :rows_to_skip).to_i)
+      save_choices!(rows_to_skip: params.dig(:import, :rows_to_skip).to_i)
       redirect_to import_configuration_path(@import)
     else
-      @import.update!(import_params)
+      save_choices!(import_params)
       @import.generate_rows_from_csv
       @import.reload.sync_mappings
 
@@ -39,6 +43,12 @@ class Import::ConfigurationsController < ApplicationController
   end
 
   private
+    # The user's choices end any column inference. Locked, so they are compared with what it may
+    # have written since the page loaded rather than with this request's copy.
+    def save_choices!(attributes)
+      @import.with_lock { @import.update!(attributes.to_h.merge(column_inference: {})) }
+    end
+
     def set_import
       @import = viewable_imports.find(params[:import_id])
     end

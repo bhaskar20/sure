@@ -173,8 +173,9 @@ class ImportsController < ApplicationController
       import.raw_file_str = file.read
       import.preset_for_uploaded_csv
       import.save!
+      Import::ColumnInference.start_later(import, user: Current.user)
 
-      redirect_to import_configuration_path(import), notice: t("imports.create.csv_uploaded")
+      redirect_to import_configuration_path(import, template_hint: true), notice: t("imports.create.csv_uploaded")
     else
       redirect_to import_upload_path(import)
     end
@@ -207,7 +208,10 @@ class ImportsController < ApplicationController
 
   def apply_template
     if @import.suggested_template
-      @import.apply_template!(@import.suggested_template)
+      @import.with_lock do
+        @import.apply_template!(@import.suggested_template)
+        @import.update_columns(column_inference: {})
+      end
       redirect_to import_configuration_path(@import), notice: t(".template_applied")
     else
       redirect_to import_configuration_path(@import), alert: t(".no_template_found")

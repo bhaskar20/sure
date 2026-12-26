@@ -656,6 +656,11 @@ class Import < ApplicationRecord
   def preset_for_uploaded_csv
   end
 
+  # Whether #preset_for_uploaded_csv knows the uploaded file's format.
+  def recognized_csv?
+    false
+  end
+
   # Used to optionally pre-fill the configuration for the current import
   def suggested_template
     family.imports

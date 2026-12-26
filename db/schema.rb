@@ -1467,6 +1467,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_120000) do
     t.string "claim"
     t.string "client_chunk_id", limit: 255
     t.string "col_sep", default: ","
+    t.jsonb "column_inference", default: {}, null: false
     t.jsonb "column_mappings"
     t.datetime "created_at", null: false
     t.string "currency_col_label"

@@ -102,6 +102,7 @@ class AiLaneTest < ActiveSupport::TestCase
       {
         AssistantResponseJob.new => :chat,
         ProcessPdfJob.new => :extract_pdf,
+        InferCsvColumnsJob.new => :extract_pdf,
         Ai::ToolJob.new(Assistant::Function::ImportBankStatement.name, users(:family_admin), {}) => :extract_pdf,
         Ai::ToolJob.new(Assistant::Function::SearchFamilyFiles.name, users(:family_admin), {}) => :search_documents,
         IndexAccountStatementJob.new => :embed,

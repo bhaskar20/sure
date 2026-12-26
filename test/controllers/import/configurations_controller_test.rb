@@ -11,6 +11,56 @@ class Import::ConfigurationsControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  test "while Sure reads the columns only the status banner polls, and a full page says when they are filled" do
+    inference("status" => "pending")
+    get import_configuration_url(@import)
+
+    assert_response :success
+    assert_select "turbo-frame##{banner_id}[data-controller=polling]", count: 1
+    assert_select "[data-controller=polling]", count: 1
+    assert_includes response.body, copy(:ai_inferring)
+
+    inference("status" => "applied", "confidence" => 0.9)
+    get import_configuration_url(@import)
+
+    assert_select "[data-controller=polling]", count: 0
+    assert_includes response.body, copy(:ai_applied)
+  end
+
+  test "a poll offers the columns rather than claiming the form has them, and stops" do
+    { "applied" => :ai_ready, "failed" => :ai_failed }.each do |status, key|
+      inference("status" => status)
+      get import_configuration_url(@import), headers: { "Turbo-Frame" => banner_id }
+
+      assert_select "turbo-frame##{banner_id}:not([data-polling-url-value])", count: 1
+      assert_includes response.body, copy(key)
+      assert_select "form", count: 0
+    end
+
+    inference({})
+    get import_configuration_url(@import), headers: { "Turbo-Frame" => banner_id }
+    assert_select "turbo-frame##{banner_id}:not([data-polling-url-value])", count: 1
+  end
+
+  test "applying a template ends the inference" do
+    @import.family.imports.create!(type: "TransactionImport", status: :complete, date_col_label: "date", amount_col_label: "amount", account: @import.account)
+    inference("status" => "pending", "token" => "t")
+
+    put apply_template_import_url(@import)
+
+    assert_equal [ {}, "date" ], @import.reload.values_at(:column_inference, :date_col_label)
+  end
+
+  test "saving the configuration ends the inference, and a late answer changes nothing" do
+    inference("status" => "pending", "token" => "t")
+
+    patch import_configuration_url(@import), params: { import: { date_col_label: "date", amount_col_label: "amount", date_format: "%Y-%m-%d" } }
+
+    assert_equal({}, @import.reload.column_inference)
+    Import::ColumnInference.new(@import, token: "t").call
+    assert_equal [ "date", {} ], [ @import.reload.date_col_label, @import.column_inference ]
+  end
+
   # The assistant can choose a two-digit-year format for a trade CSV; the trade
   # form must offer it, or saving the form to fix another column replaces it.
   test "the trade form keeps a two-digit-year date format" do
@@ -139,4 +189,13 @@ class Import::ConfigurationsControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ "amount", "activity" ], import.reload.values_at(:amount_col_label, :entity_type_col_label)
     assert_equal [ "12.34", "Dividend" ], import.rows.sole.values_at(:amount, :entity_type)
   end
+
+  private
+    def inference(state)
+      @import.update_columns(raw_file_str: file_fixture("imports/valid.csv").read, column_inference: state)
+    end
+
+    def banner_id = ActionView::RecordIdentifier.dom_id(@import, :column_inference)
+
+    def copy(key) = ERB::Util.html_escape(I18n.t("import.configurations.show.#{key}"))
 end

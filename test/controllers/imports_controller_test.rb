@@ -140,6 +140,15 @@ class ImportsControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to import_upload_url(Import.all.ordered.first)
   end
 
+  test "dropping a CSV asks the model what its columns are" do
+    use_ai_routes(extract_pdf: %w[gpu/qwen3-8b])
+    file = Rack::Test::UploadedFile.new(StringIO.new("Datum,Betrag\n01.03.2024,12\n"), "text/csv", original_filename: "bank.csv")
+
+    assert_enqueued_with(job: InferCsvColumnsJob) do
+      post imports_url, params: { import: { type: "TransactionImport", import_file: file } }
+    end
+  end
+
   test "dropping a Sure transactions.csv export presets the export sign convention" do
     exported_csv = "#{Family::DataExporter::TRANSACTIONS_CSV_HEADERS.join(",")}\n2024-05-15,Checking Account,42.5,Grocery,,,,USD\n"
 
@@ -151,7 +160,7 @@ class ImportsControllerTest < ActionDispatch::IntegrationTest
     }
 
     import = Import.all.ordered.first
-    assert_redirected_to import_configuration_url(import)
+    assert_redirected_to import_configuration_url(import, template_hint: true)
     assert_equal "inflows_negative", import.signage_convention
     assert_equal "%Y-%m-%d", import.date_format
   end
@@ -170,7 +179,7 @@ class ImportsControllerTest < ActionDispatch::IntegrationTest
       end
 
       import = Import.all.ordered.first
-      assert_redirected_to import_configuration_url(import)
+      assert_redirected_to import_configuration_url(import, template_hint: true)
       assert_equal csv.start_with?(header) ? "inflows_negative" : "inflows_positive", import.signage_convention
     ensure
       file&.close!
