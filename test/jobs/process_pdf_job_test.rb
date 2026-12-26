@@ -378,6 +378,17 @@ class ProcessPdfJobTest < ActiveJob::TestCase
     assert progress["stages"].values.all? { _1["seconds"].is_a?(Numeric) }, "every stage has a duration"
   end
 
+  test "a document over the page limit is refused before anything is sent" do
+    attach_pdf!(@import)
+    Ai::PdfReading.any_instance.stubs(:page_count).returns(PdfImport::MAX_PAGES + 1)
+    PdfImport.any_instance.expects(:process_with_ai).never
+
+    ProcessPdfJob.perform_now(@import)
+
+    assert @import.reload.failed?
+    assert_match "more than #{PdfImport::MAX_PAGES} pages", @import.error
+  end
+
   test "skips already failed import" do
     attach_pdf!(@import)
     @import.update!(status: :failed)

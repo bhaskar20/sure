@@ -3,7 +3,7 @@
 # Exports are rarely documented or standard, so nothing is assumed from the header names alone.
 # Import::ColumnInference checks the answer against the file before it configures anything.
 class Ai::Generations::InferCsvColumns < Ai::Generation
-  feature :extract_pdf
+  feature :read_csv
   prompt "infer_csv_columns"
   schema_name "csv_columns"
 

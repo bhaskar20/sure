@@ -296,7 +296,7 @@ class ImportsControllerTest < ActionDispatch::IntegrationTest
     Family.any_instance.expects(:upload_document_later).never
 
     get new_import_url
-    assert_select "input[name='import[import_file]'][accept=?]", ".pdf"
+    assert_select "input[name='import[import_file][]'][multiple][accept=?]", ".pdf"
 
     assert_difference "Import.where(type: 'PdfImport').count", 1 do
       post imports_url, params: { import: { type: "DocumentImport",
@@ -306,6 +306,51 @@ class ImportsControllerTest < ActionDispatch::IntegrationTest
 
     post imports_url, params: { import: { type: "DocumentImport", import_file: file_fixture_upload("imports/valid.csv", "text/csv") } }
     assert_equal Ai::Availability.unavailable(:embed, :not_configured).message_for(@user), flash[:alert]
+  end
+
+  test "several PDFs become an import each, and one that can't be added is named" do
+    use_ai_routes
+    bad = Rack::Test::UploadedFile.new(StringIO.new("%PDF-1.4 other"), "application/pdf", original_filename: "bad.pdf")
+    PdfImport.stubs(:create_from_upload!).with { |file:, **| file.original_filename == "bad.pdf" }.raises(AccountStatement::InvalidUploadError.new("invalid"))
+    PdfImport.stubs(:create_from_upload!).with { |file:, **| file.original_filename != "bad.pdf" }.returns(imports(:pdf))
+    PdfImport.any_instance.expects(:process_with_ai_later).once
+
+    post imports_url, params: { import: { type: "DocumentImport", import_file: [ pdf_upload, bad ] } }
+
+    assert_redirected_to imports_url
+    assert_equal I18n.t("imports.create.batch_processing", count: 1), flash[:notice]
+    assert_match "bad.pdf", flash[:alert]
+  end
+
+  test "two different PDFs are both imported" do
+    use_ai_routes
+    other = Rack::Test::UploadedFile.new(StringIO.new(file_fixture("imports/sample_bank_statement.pdf").binread + "\n%"), "application/pdf", original_filename: "other.pdf")
+
+    assert_difference "PdfImport.count", 2 do
+      post imports_url, params: { import: { type: "DocumentImport", import_file: [ pdf_upload, other ] } }
+    end
+
+    assert_redirected_to imports_url
+  end
+
+  test "a batch takes only PDFs, and only so many" do
+    use_ai_routes
+
+    assert_no_difference "Import.count" do
+      post imports_url, params: { import: { type: "DocumentImport", import_file: [ pdf_upload, file_fixture_upload("imports/valid.csv", "text/csv") ] } }
+      assert_equal I18n.t("imports.create.batch_only_pdfs"), flash[:alert]
+
+      post imports_url, params: { import: { type: "DocumentImport", import_file: Array.new(Import::MAX_PDF_BATCH + 1) { pdf_upload } } }
+      assert_equal I18n.t("imports.create.batch_too_many", count: Import::MAX_PDF_BATCH), flash[:alert]
+    end
+  end
+
+  test "one file from the document upload still opens its import" do
+    use_ai_routes
+
+    post imports_url, params: { import: { type: "DocumentImport", import_file: [ "", pdf_upload ] } }
+
+    assert_redirected_to import_url(PdfImport.order(:created_at).last)
   end
 
   test "hides the document upload when neither documents nor statements can be read" do
@@ -1212,6 +1257,8 @@ class ImportsControllerTest < ActionDispatch::IntegrationTest
   end
 
   private
+    def pdf_upload = file_fixture_upload("imports/sample_bank_statement.pdf", "application/pdf")
+
     def qif_import_with_embedded_account(name)
       import = QifImport.create!(family: families(:dylan_family))
       import.update!(raw_file_str: <<~QIF)

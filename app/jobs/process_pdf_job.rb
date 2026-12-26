@@ -51,7 +51,10 @@ class ProcessPdfJob < ApplicationJob
     def process(pdf_import, family:, reread_token:, cancelled:)
       return if cancelled.call
 
-      pdf_import.advance_progress!("reading", reread_token:, page_count: pdf_import.pdf_reading.page_count)
+      pages = pdf_import.pdf_reading.page_count
+      raise Ai::Error::Unavailable, :too_many_pages if pages && pages > PdfImport::MAX_PAGES
+
+      pdf_import.advance_progress!("reading", reread_token:, page_count: pages)
       process_result = pdf_import.process_with_ai(reread_token:, cancelled:)
       return unless process_result
       return unless pdf_import.with_claim(reread_token) { true }

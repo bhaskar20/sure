@@ -2,7 +2,7 @@
 # amount in a neighbouring column. Rows are batched and matched back by their number in the file.
 # Import::RowFill checks each answer against the row before using it.
 class Ai::Generations::FillCsvRows < Ai::Generation
-  feature :extract_pdf
+  feature :read_csv
   prompt "fill_csv_rows"
   schema_name "csv_rows"
   batch :rows

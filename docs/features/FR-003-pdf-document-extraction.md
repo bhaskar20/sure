@@ -260,6 +260,20 @@ Expected areas; refine before building.
   could read is now flagged as incomplete for every document type.
 - Build on `PdfImport#document_currency_code` (statement currency read from
   the document), from the statement currency fix.
+- 2026-12-26 (agent, at the owner's request to decide the open choices):
+  - **Batch upload:** the document upload takes up to 10 PDFs at once
+    (`Import::MAX_PDF_BATCH`). Each becomes its own import, read and reviewed on
+    its own; a file that can't be added is named without stopping the rest.
+  - **Long documents:** extraction is already chunked, so the limit is 200 pages
+    (`PdfImport::MAX_PAGES`), refused before anything is sent to a model.
+  - **ISIN-only positions:** `PdfImport::IsinTickers` fills a missing ticker from
+    the statement's other rows, then the securities providers. A result must
+    carry the ISIN, or be the only ticker found; otherwise it stays blank.
+  - **CSV reading** is its own AI feature, `read_csv`, with its own disclosure
+    and usage, on the models chosen for `extract_pdf`.
+  - **CSV sample:** sending the first 25 lines to a hosted provider is
+    acceptable with the user's AI switch on. The feature's description and the
+    page shown while it runs both say so.
 
 ## Proposed phases
 
@@ -293,17 +307,7 @@ Each phase is one PR.
 
 ## Open questions
 
-- **Which document types first?** Suggested order: investment and retirement
-  statements, loan/property statements, bills, payslips, receipts.
-- **Large documents:** a page limit, or chunked extraction for long annual
-  statements?
-- **Batch upload:** several PDFs at once in the first version?
-- **ISIN-only positions:** resolve securities by ISIN where the provider
-  supports it, so funds without a ticker get adjustments?
-- **A setting of its own for CSV inference**, instead of sharing
-  `extract_pdf` (labelled "PDF import" in AI settings)?
-- **Sample sent to the model:** the first 25 lines, headers included; is sending
-  that sample to a hosted provider acceptable, as with PDFs today?
+None.
 
 ## Blockers
 

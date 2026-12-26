@@ -2,6 +2,9 @@ class PdfImport < Import
   include Ai::PdfReading::Remembered
   include PdfImport::Progress
 
+  # Long documents are read in batches, so this bounds how long, and at what cost, one import runs.
+  MAX_PAGES = 200
+
   has_one_attached :pdf_file, dependent: :purge_later
 
   # The transaction import an AI tool derived from this statement. One per source,
@@ -112,7 +115,7 @@ class PdfImport < Import
     # Why no model could read a PDF, from Ai::Error::Unavailable's reason: a reading reason
     # (:no_text_layer) or the last way's error class ("InvalidOutput").
     def unavailable_message(reason)
-      I18n.t("imports.pdf_import.errors.unavailable.#{reason.to_s.underscore}", default: I18n.t("imports.pdf_import.errors.unavailable.default"))
+      I18n.t("imports.pdf_import.errors.unavailable.#{reason.to_s.underscore}", default: I18n.t("imports.pdf_import.errors.unavailable.default"), max_pages: MAX_PAGES)
     end
   end
 
@@ -477,7 +480,9 @@ class PdfImport < Import
     return unless investment_document?
 
     outcome = pdf_reading.answer(Ai::Generations::ExtractInvestmentStatement, cancelled:)
-    data = { "investment" => outcome.value.deep_stringify_keys }
+    return if cancelled&.call
+
+    data = { "investment" => PdfImport::IsinTickers.new(self).fill(outcome.value.deep_stringify_keys) }
     return unless with_claim(reread_token) { update!(extracted_data: data, **reading_attributes(outcome, tuned_model: pdf_reading.model&.name)) }
 
     data
@@ -1122,7 +1127,7 @@ class PdfImport < Import
     end
 
     def investment_trade(row)
-      security = investment_security(row.ticker)
+      security = investment_security(row.ticker, row.exchange_operating_mic)
       label = row.entity_type
       cash_only = label.in?(%w[Dividend Interest Fee])
       qty = cash_only ? 0 : row.qty.to_d.abs * (label == "Sell" ? -1 : 1)
@@ -1136,11 +1141,11 @@ class PdfImport < Import
       )
     end
 
-    def investment_security(ticker)
+    def investment_security(ticker, exchange_operating_mic)
       @investment_securities ||= {}
       return nil if ticker.blank?
 
-      @investment_securities[ticker] ||= Security::Resolver.new(ticker).resolve
+      @investment_securities[[ ticker, exchange_operating_mic ]] ||= Security::Resolver.new(ticker, exchange_operating_mic: exchange_operating_mic.presence).resolve
     end
 
     # The statement's total value as the account's balance on the statement date. A valuation the

@@ -3,10 +3,12 @@
 # data without anyone starting it, so it needs the family's consent (Family#ai_consented?).
 #
 # Uploading a PDF for import is itself the request for AI, so reading it needs no switch,
-# and neither does the search copy a job makes of that upload (`embed` with no user). A `:family`
+# and neither does the search copy a job makes of that upload (`embed` with no user). A CSV's jobs
+# have no user either: Import::ColumnInference checked the switch before queueing them. A `:family`
 # feature asked with no family (an eval's dataset, a health probe) sends no household's data.
 module Ai::Consent
   ASKED_BY_UPLOAD = %i[extract_pdf].freeze
+  CHECKED_BEFORE_THE_JOB = %i[embed read_csv].freeze
 
   # @return [Symbol, nil] the reason the feature is denied, or nil when it's allowed
   def self.denial(feature, family:, user:)
@@ -18,7 +20,7 @@ module Ai::Consent
 
   def self.switch_on?(feature, user)
     return true if ASKED_BY_UPLOAD.include?(feature)
-    return true if user.nil? && feature == :embed
+    return true if user.nil? && CHECKED_BEFORE_THE_JOB.include?(feature)
 
     user&.ai_enabled
   end

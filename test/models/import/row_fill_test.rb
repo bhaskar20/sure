@@ -113,7 +113,7 @@ class Import::RowFillTest < ActiveSupport::TestCase
   end
 
   test "a cell the user fixed while the model read is kept" do
-    stub_ai(:extract_pdf) do
+    stub_ai(:read_csv) do
       Import.find(@import.id).rows.find_by!(source_row_number: 2).update_and_sync(date: "2024-03-05")
       { rows: [ { id: 2, date: "2024-03-02" } ] }
     end
@@ -160,11 +160,11 @@ class Import::RowFillTest < ActiveSupport::TestCase
   end
 
   test "a failure is recorded and logged; a busy model leaves the import waiting" do
-    stub_ai(:extract_pdf, raises: Ai::Error::Busy.new)
+    stub_ai(:read_csv, raises: Ai::Error::Busy.new)
     assert_raises(Ai::Error::Busy) { fill }
     assert_equal "pending", @import.reload.row_fill["status"]
 
-    stub_ai(:extract_pdf, raises: Ai::Error::InvalidOutput.new("bad"))
+    stub_ai(:read_csv, raises: Ai::Error::InvalidOutput.new("bad"))
     fill
     assert_equal({ "status" => "failed" }, @import.reload.row_fill)
     assert DebugLogEntry.exists?(message: "CSV row filling failed")
@@ -197,7 +197,7 @@ class Import::RowFillTest < ActiveSupport::TestCase
 
     def fill = Import::RowFill.new(@import, token: @import.row_fill["token"]).call
 
-    def answer(*rows) = stub_ai(:extract_pdf, returns: { rows: })
+    def answer(*rows) = stub_ai(:read_csv, returns: { rows: })
 
     def cells(number, *fields) = @import.rows.find_by!(source_row_number: number).reload.values_at(*fields)
 end
