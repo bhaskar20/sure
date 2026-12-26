@@ -116,6 +116,23 @@ pub const CATALOG: &[CatalogModel] = &[
         max_context: 40_960,
         server_args: &["--reasoning-budget", "0"],
     },
+    CatalogModel {
+        id: "muse-glimmer-1.5-30b-iq2-xs",
+        name: "Muse Glimmer 1.5 30B (2-bit)",
+        description: "Meta's 30B agent model, compressed to about 12 GB; slower, and needs a machine with 24 GB of memory.",
+        url: "https://huggingface.co/ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF/resolve/main/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ2_XS.gguf",
+        file: "Muse-Glimmer-1.5-30B-GSQ-RCO-IQ2_XS.gguf",
+        size: 10_989_277_440,
+        sha256: "06ad2611f6118d314d478f52d9b99bc74e58e6185b6f7fe923e3d97ce81f9484",
+        license: "Apache-2.0",
+        ram_gb: 12,
+        recommended: false,
+        max_context: 1_048_576,
+        // Its chat template always opens a thinking channel and defaults to the
+        // longest effort. Keep thinking short, and cap it well below
+        // MAX_RESPONSE_TOKENS so there is always room for the answer.
+        server_args: &["--chat-template-kwargs", r#"{"reasoning_effort":"low"}"#, "--reasoning-budget", "1024"],
+    },
 ];
 
 /// A model the user added: a GGUF downloaded from a URL, or a file on disk.

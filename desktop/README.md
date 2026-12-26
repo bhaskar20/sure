@@ -104,8 +104,9 @@ manual run to build those in CI too.
 and auto-categorization, so prompts never leave the machine:
 
 - Pick a model from a short catalog (Qwen3 4B Instruct is recommended; Qwen3
-  1.7B for older machines; Llama 3.2 3B; Qwen3 8B for 16 GB+ machines) or add
-  any GGUF by `https://` URL or file path. Catalog downloads are checked
+  1.7B for older machines; Llama 3.2 3B; Qwen3 8B for 16 GB+ machines; Muse
+  Glimmer 1.5 30B at 2-bit, about 12 GB in use, for 24 GB+ machines) or add any
+  GGUF by `https://` URL or file path. Catalog downloads are checked
   against pinned sizes and SHA-256s; every model file must have a GGUF header.
 - Models live in `local/models/` in the data folder; nothing is bundled.
 - While on, `llama-server` serves the model on 127.0.0.1 with a generated API
@@ -120,6 +121,10 @@ and auto-categorization, so prompts never leave the machine:
 - Measured on an M-series Mac: the 4B model answers a tool-using question in
   about 40 s (most of it processing Sure's 14K-token prompt), and
   categorizes a batch of transactions in about 30 s.
+- Muse Glimmer 1.5 on an M1 Max reads about 120 tokens a second and writes
+  about 13, so a first answer on Sure's 14K-token prompt takes 2 to 3 minutes.
+  llama.cpp b11972 ignores JSON schemas for it, so structured output depends on
+  the prompt asking for JSON.
 
 ### Troubleshooting
 If startup fails, the window shows the error and the logs folder

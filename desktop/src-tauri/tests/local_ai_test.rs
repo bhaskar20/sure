@@ -144,6 +144,22 @@ fn server_listens_on_loopback_with_the_alias_key_and_model_flags() {
 }
 
 #[test]
+fn muse_glimmer_fits_12_gb_and_leaves_room_to_answer() {
+    let root = temp_root("muse");
+    let ai = Arc::new(LocalAi::new(Some(fake_server(&root)), root).unwrap());
+    let muse = CATALOG.iter().find(|m| m.id.starts_with("muse-glimmer")).unwrap();
+    assert!(muse.ram_gb <= 12);
+    assert!(muse.size < 12_000_000_000, "the weights alone must leave room for the context");
+
+    ai.select(muse.id).unwrap();
+    let args = ai.server_args(Path::new("/models/m.gguf"));
+    let value = |flag: &str| args[args.iter().position(|a| a == flag).unwrap() + 1].clone();
+    assert_eq!(value("--chat-template-kwargs"), r#"{"reasoning_effort":"low"}"#);
+    let budget: u32 = value("--reasoning-budget").parse().unwrap();
+    assert!(budget > 0 && budget <= MAX_RESPONSE_TOKENS / 4, "thinking can't use up the answer's tokens");
+}
+
+#[test]
 fn custom_models_validate_their_source() {
     let root = temp_root("custom");
     let ai = Arc::new(LocalAi::new(Some(fake_server(&root)), root.clone()).unwrap());
