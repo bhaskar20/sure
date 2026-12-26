@@ -63,9 +63,8 @@ class Import::RowFillTest < ActiveSupport::TestCase
   test "a balance isn't taken for the amount, nor a number read in another format than the file's" do
     configure("Day,Amount,Balance\n2024-03-01,5,100\n2024-03-02,6,94\n2024-03-03,,1000\n2024-03-04,x,12.50\n2024-03-05,7,80\n2024-03-06,8,72\n")
     answer({ id: 3, amount: 1000, direction: "in" }, { id: 4, amount: 12.5, direction: "in" })
-    # A blank mapped amount falls back to the Balance column, so only the row with text is unread.
     fill
-    assert_equal [ "" ], cells(4, :amount)
+    assert_equal [ "", "" ], [ *cells(3, :amount), *cells(4, :amount) ]
 
     assert_equal [ "12.50" ], @import.number_readings("12.50")
     assert_equal [ "12.50" ], @import.tap { _1.number_format = "1 234,56" }.number_readings("12.50")

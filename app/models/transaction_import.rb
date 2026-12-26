@@ -156,6 +156,11 @@ class TransactionImport < Import
   end
 
   private
+    # A running balance isn't the amount: a row with a blank one is left for the user to fill in.
+    def csv_fallback_headers(field, *headers)
+      field == :amount ? super - [ "balance" ] : super
+    end
+
     def sure_export_csv?(csv_str, separator)
       # A dropped file is read as binary bytes; read it as UTF-8 so a BOM or
       # non-ASCII characters elsewhere in the file cannot raise.
