@@ -763,6 +763,19 @@ class PdfImportTest < ActiveSupport::TestCase
     assert_equal "4321", suggestion.last4
   end
 
+  test "does not suggest an account in another currency that shares the statement's digits" do
+    import = statement_import(document_type: "bank_statement", last4: "4321", institution: "Example Bank")
+    statement = import.account_statement
+    statement.update!(sanitized_parser_output: statement.sanitized_parser_output.merge("extracted_currency" => "EUR"))
+    account = accounts(:depository)
+    account.update!(name: "Example Bank Multi ••4321", institution_name: "Example Bank")
+
+    assert_nil import.account_suggestion(@import.family.accounts)
+
+    account.update!(currency: "EUR")
+    assert_equal account, import.account_suggestion(@import.family.accounts)&.account
+  end
+
   test "suggests nothing once an account is chosen, or for documents that are not statements" do
     accounts(:credit_card).update!(name: "Card ••4321")
     import = statement_import(document_type: "credit_card_statement", last4: "4321")

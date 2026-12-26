@@ -1785,8 +1785,10 @@ class PdfImport < Import
     # An account that shows a different number ("Altitude ••9999" for a
     # statement ending 1234) is not this statement's, however well the rest of
     # it matches. Only a number written as one counts: a year in a name
-    # ("Visa 2024") says nothing.
+    # ("Visa 2024") says nothing. Nor is an account in another currency than the
+    # document's: a multi-currency account has one number for all of them.
     def contradicts_statement?(candidate)
+      return true if document_currency_code && document_currency_code != candidate.currency
       return false unless statement_last4
 
       numbers = "#{candidate.name} #{candidate.institution_name}".scan(MARKED_ACCOUNT_DIGITS).flatten
