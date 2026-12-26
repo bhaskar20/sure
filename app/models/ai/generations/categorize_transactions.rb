@@ -9,6 +9,7 @@ class Ai::Generations::CategorizeTransactions < Ai::Generation
   required :transaction_id
   aliases categorizations: %w[results], transaction_id: %w[id txn_id], category_name: %w[category name]
   blank_item { _1[:category_name].nil? }
+  null_answer :category_name   # the prompt asks for "null" when no category fits (card payments, transfers)
   judged_by Ai::Judgements::CategorizeTransaction
   # Category ids, not names, so renamed or duplicate categories still compare.
   shadow subject: "Transaction",

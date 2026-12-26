@@ -44,7 +44,7 @@ class Ai::Generation
   end
 
   class_attribute :feature_key, :prompt_key, :static_schema, :schema_label, :batch_key, :merge_key, :merge_by,
-                  :blank_item_check, :judgement_class, :shadow_compare, :shadow_subject, instance_writer: false
+                  :blank_item_check, :null_answer_key, :judgement_class, :shadow_compare, :shadow_subject, instance_writer: false
   class_attribute :key_aliases, default: {}, instance_writer: false
   class_attribute :required_keys, default: [], instance_writer: false
 
@@ -71,6 +71,10 @@ class Ai::Generation
 
     # An item the model left blank, for `auto` JSON mode's fallback.
     def blank_item(&check) = self.blank_item_check = check
+
+    # A field whose explicit null is an answer the prompt asks for ("no category fits"). It isn't a
+    # failed item when the model answered every item; in an answer that misses some, it still is.
+    def null_answer(key) = self.null_answer_key = key.to_sym
 
     # Field names models use instead of the schema's.
     def aliases(map) = self.key_aliases = map
@@ -177,13 +181,19 @@ class Ai::Generation
     Ai::Result.failure(error)
   end
 
-  # The share of this batch's items the model left blank or missed.
+  # The share of this batch's items the model left blank or missed. Explicit nulls the feature asks
+  # for (`null_answer`) aren't blanks in a complete answer.
   def failed_ratio(json)
     return 0.0 unless blank_item_check && items.any?
 
     answered = Array(coerce(json)[merge_key]).index_by { _1[merge_by] }.values   # one per item, as the merge keeps
-    blank = answered.count { blank_item_check.call(_1) }
-    (blank + [ items.size - answered.size, 0 ].max) / items.size.to_f
+    missing = [ items.size - answered.size, 0 ].max
+    blank = answered.select { blank_item_check.call(_1) }
+    if null_answer_key && missing.zero?
+      nulls = Ai::Schema.explicit_null_ids(json, schema, null_answer_key, id: merge_by, aliases: key_aliases)
+      blank = blank.reject { nulls.include?(_1[merge_by].to_s) }
+    end
+    (blank.size + missing) / items.size.to_f
   rescue Ai::Error::InvalidOutput
     1.0
   end
