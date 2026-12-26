@@ -535,6 +535,23 @@ class PdfImport < Import
 
   def payment_document? = document_type.in?(PAYMENT_DOCUMENT_TYPES)
 
+  # The transaction already in the account that this receipt or payslip matched, while the PDF
+  # isn't on it yet. The user attaches it, since only they can tell the match is right.
+  def match_awaiting_document
+    return unless payment_document? && complete?
+
+    entry = Entry.where(reconciled_by_import_id: id, entryable_type: "Transaction").where.not(id: entries.select(:id)).first
+    entry if entry && entry.entryable.attachments.none? { _1.filename.to_s == pdf_filename }
+  end
+
+  # True once the PDF is on the transaction it matched.
+  def attach_document_to_match!
+    return false unless (entry = match_awaiting_document)
+
+    attach_document!([ entry.entryable ])
+    match_awaiting_document.nil?
+  end
+
   def bill_document? = document_type.in?(BILL_DOCUMENT_TYPES)
 
   def extracted_document
@@ -899,8 +916,6 @@ class PdfImport < Import
       unmatched, matched_entries = partition_already_recorded(candidates)
 
       reconcile_entries!(matched_entries)
-      # A receipt or payslip for a payment the account already has is that payment's evidence.
-      attach_document!(matched_entries.map(&:entryable)) if payment_document?
 
       classifications = if counterparty_classification_enabled?
         remember_statement_identifiers!

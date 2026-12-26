@@ -206,7 +206,52 @@ class Import::ConfigurationsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "pending", @import.row_fill["status"]
   end
 
+  test "applying a template makes the rows again with its settings" do
+    template_and_import do |import|
+      row = import.rows.first
+      assert_equal(-5, row.signed_amount)
+
+      put apply_template_import_url(import)
+
+      import = Import.find(import.id)
+      assert_equal [ 1, 7 ], [ import.rows_count, import.rows.sole.signed_amount ]
+      assert_equal %w[Food], import.mappings.where(type: "Import::CategoryMapping").pluck(:key)
+    end
+  end
+
+  test "applying a template before any rows exist makes none" do
+    template_and_import do |import|
+      import.clear_rows!
+
+      put apply_template_import_url(import)
+
+      assert_equal [ 0, "Real amount" ], import.reload.values_at(:rows_count, :amount_col_label)
+    end
+  end
+
+  test "a published import takes no template" do
+    template_and_import do |import|
+      import.update!(status: :complete)
+
+      put apply_template_import_url(import)
+
+      assert_redirected_to import_url(import)
+      assert_equal [ "Amount", 1 ], import.reload.values_at(:amount_col_label, :rows_count)
+    end
+  end
+
   private
+    # An import whose rows were made with other settings than its template's.
+    def template_and_import
+      family, account = @import.family, accounts(:investment)
+      family.imports.create!(type: "TransactionImport", status: :complete, account:, date_col_label: "Date", amount_col_label: "Real amount",
+                             category_col_label: "Category", date_format: "%Y-%m-%d", signage_convention: "inflows_negative")
+      import = family.imports.create!(type: "TransactionImport", account:, raw_file_str: "Date,Amount,Real amount,Category\n2024-01-02,5,7,Food\n",
+                                      date_col_label: "Date", amount_col_label: "Amount", date_format: "%Y-%m-%d", signage_convention: "inflows_positive", created_at: 1.day.ago)
+      import.generate_rows_from_csv
+      yield import
+    end
+
     def inference(state)
       @import.update_columns(raw_file_str: file_fixture("imports/valid.csv").read, column_inference: state)
     end

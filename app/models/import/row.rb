@@ -48,11 +48,20 @@ class Import::Row < ApplicationRecord
     end
   end
 
+  # The review edits this cell as text, in which a plain boolean cast would read "no" as true.
+  def active=(value)
+    super(value.is_a?(String) ? value.strip.downcase.in?(%w[true t 1 yes y on]) : value)
+  end
+
   # shown: the cells' values as the page displayed them. A cell submits on blur even when nobody
   # changed it, and one filled in since (Import::RowFill) mustn't be set back to what it showed.
+  # Nor does a value the file doesn't have become a blank one: a rule's group tells them apart.
   # Load the row under the import's lock, so ai_filled is what the filling last saved.
   def update_and_sync(params, shown = {})
-    assign_attributes(params.to_h.reject { |key, value| ai_filled.include?(key.to_s) && shown.key?(key.to_s) && shown[key.to_s].to_s == value.to_s })
+    changes = params.to_h.reject do |key, value|
+      (ai_filled.include?(key.to_s) && shown.key?(key.to_s) && shown[key.to_s].to_s == value.to_s) || (value.blank? && self[key].nil?)
+    end
+    assign_attributes(changes)
     self.ai_filled -= changed   # a cell the user changed is theirs
     save!(validate: false)
     import.sync_mappings

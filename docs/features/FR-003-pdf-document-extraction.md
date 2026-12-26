@@ -201,8 +201,7 @@ Expected areas; refine before building.
   rows are. Payslips suggest Depository accounts.
 - Receipts and payslips: the PDF is attached to the transaction they create,
   or, when the account already has that payment, to the existing transaction
-  as soon as it is matched (before review), since matching already marks it
-  as backed by this document.
+  once the user confirms the match on the import page.
 - Receipt line items: the total only, with the PDF attached (no split).
 - Bills become declared bills (`RecurringTransaction::DeclaredBill`, the same
   objects the assistant's `create_bill` makes), not plain recurring

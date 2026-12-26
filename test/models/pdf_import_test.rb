@@ -248,14 +248,21 @@ class PdfImportTest < ActiveSupport::TestCase
     assert_equal [ "receipt.pdf" ], transaction.attachments.map { _1.filename.to_s }
   end
 
-  test "a receipt for a purchase the account already has attaches to it instead of adding a row" do
+  test "a receipt for a purchase the account already has adds no row, and is attached once the user says so" do
     account = accounts(:depository)
     existing = account.entries.create!(date: Date.new(2024, 3, 12), name: "HARDWARE STORE 123", amount: 42.5, currency: "USD", entryable: Transaction.new)
 
     import = payment_import("receipt", account, "counterparty" => "Hardware Store", "document_date" => "2024-03-12", "amount" => 42.5)
 
     assert_equal 0, import.rows_count
+    assert_empty existing.entryable.reload.attachments
+    import.update!(status: :complete)
+    assert_equal existing, import.match_awaiting_document
+
+    assert import.attach_document_to_match!
+
     assert_equal [ "receipt.pdf" ], existing.entryable.reload.attachments.map { _1.filename.to_s }
+    assert_not import.attach_document_to_match!, "it is attached once"
   end
 
   test "a bill becomes one row and publishing declares it, with or without an account, and reverting removes it" do
