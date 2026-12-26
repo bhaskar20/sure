@@ -27,6 +27,21 @@ module Ai::Schema
     end
   end
 
+  # The ids of the list items whose `key` the model wrote as null (null or "null"). Read from the raw
+  # answer: `coerce` also makes nil of a missing field, an empty string and a value it can't match.
+  def explicit_null_ids(json, schema, key, id:, aliases: {})
+    aliases = stringify(aliases)
+    names = ->(field) { [ field.to_s ] + Array(aliases[field.to_s]) }
+    list = wrap(json, schema, aliases)
+    rows = Array(list.is_a?(Hash) ? list[array_property(schema)] : nil).select { _1.is_a?(Hash) }
+
+    rows.filter_map do |row|
+      written = row.values_at(*names.(key).select { row.key?(_1) })
+      null = written.present? && written.all? { _1.nil? || (_1.is_a?(String) && _1.strip.casecmp?("null")) }
+      row.values_at(*names.(id)).compact.first.to_s.strip if null
+    end
+  end
+
   # The one array property a batched schema wraps its items in (categorizations, merchants).
   def array_property(schema)
     keys = schema[:properties].to_h.select { |_, spec| Array(spec[:type]).map(&:to_s).include?("array") }.keys

@@ -3,7 +3,8 @@
 # - The Responses API always takes the strict schema.
 # - Chat completions follow the route's JSON mode. `auto` walks strict, json_object, none: it
 #   moves on when the answer doesn't parse or, for batched features, when more than half the
-#   items came back blank or missing, keeping the reasoning effort. An explicit mode stays,
+#   items came back blank or missing, keeping the reasoning effort. Nulls the prompt asks for
+#   aren't blanks in a complete answer (Ai::Generation.null_answer). An explicit mode stays,
 #   apart from the 400 retry below.
 # - A 400 about the JSON mode or the effort is retried once in `none` mode without the effort
 #   (#3605). So is any 400 to a request that sent an effort: Gemini refuses an effort it doesn't

@@ -213,7 +213,8 @@ flowchart LR
 1. Add its row to `Ai::Routes::MATRIX` (see above).
 2. Write `app/models/ai/generations/<name>.rb`: `feature`, `prompt`, `schema` (a constant or a
    method, valid in OpenAI's strict mode), and for a list `batch`, `merge … by:`, `required` and
-   `blank_item`. `prompt_locals` gives the templates their data.
+   `blank_item`, plus `null_answer` when the prompt asks for null as an answer. `prompt_locals`
+   gives the templates their data.
 3. Write the prompt folder. ERB runs as RubyLLM renders it, with no trim mode, so check the
    rendered text; shared parts go in `app/prompts/shared/_<name>.txt.erb`.
 4. Make a domain class its requester (`include Ai::Requester`, `ai_feature :key`,
@@ -229,8 +230,9 @@ flowchart LR
   Anthropic. Anthropic refuses numeric limits (`minimum`, `maximum`), so its transport moves them
   into the field's description; `Ai::Schema` still enforces them on the answer.
 - **JSON modes** apply to chat-completions servers: `auto` walks strict, json_object, none, moving
-  on when the answer doesn't parse or, for a list, when more than half the items are blank; an
-  explicit mode stays. A 400 about the JSON mode or the reasoning effort, or any 400 to a request that sent an effort,
+  on when the answer doesn't parse or, for a list, when more than half the items are blank or
+  missing; an explicit mode stays. A field declared `null_answer` (categorize's "no category fits")
+  isn't blank when the model wrote the null itself and answered every item. A 400 about the JSON mode or the reasoning effort, or any 400 to a request that sent an effort,
   retries once in `none` without the effort; any other 400 ends the call.
 - **Overflow splits, invalid output escalates, then bisects.** `ContextTooLong` or an answer cut
   at the output limit halves the batch on the same route; `InvalidOutput` moves what wasn't answered
