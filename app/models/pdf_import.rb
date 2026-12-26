@@ -1668,9 +1668,12 @@ class PdfImport < Import
     # mark this import solely supported is cleared, and so are older statement-only marks from
     # before owner ids existed. A mark another import owns is never this import's to release, and
     # every write re-checks the owner, so a mark another import took meanwhile is left alone. A NULL
-    # statement id matches nothing.
+    # statement id matches nothing. The import's own list goes too: what still matches is recorded
+    # again when the rows are.
     def release_reconciliations!(account_scope_id)
       return if account_scope_id.blank?
+
+      update_column(:extracted_data, extracted_data.except(RECONCILED_IDS_KEY)) if extracted_data&.key?(RECONCILED_IDS_KEY)
 
       now = Time.current
       owned = Entry.where(account_id: account_scope_id, reconciled_by_import_id: id)

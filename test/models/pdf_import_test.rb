@@ -276,6 +276,20 @@ class PdfImportTest < ActiveSupport::TestCase
     assert_equal synced, import.match_awaiting_document
   end
 
+  test "a match a revert undid is no longer offered" do
+    account = accounts(:depository)
+    matched = account.entries.create!(date: Date.new(2024, 3, 13), name: "HARDWARE", amount: 42.5, currency: "USD", entryable: Transaction.new)
+    import = payment_import("receipt", account, "counterparty" => "Hardware Store", "document_date" => "2024-03-12", "amount" => 42.5)
+    assert_equal matched, import.tap { _1.update!(status: :complete) }.match_awaiting_document
+
+    matched.update!(amount: 24.5)
+    import.send(:revert_derived_state!)
+    import.update!(status: :complete)
+
+    assert_equal 1, import.rows.reload.count
+    assert_nil import.match_awaiting_document
+  end
+
   test "a bill becomes one row and publishing declares it, with or without an account, and reverting removes it" do
     import = imports(:pdf)
     import.update!(document_type: "bill", date_format: "%Y-%m-%d", extracted_data: { "document" => {
