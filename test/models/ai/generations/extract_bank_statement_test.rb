@@ -318,11 +318,30 @@ class Ai::Generations::ExtractBankStatementTest < ActiveSupport::TestCase
     assert_equal [ -10.0, -400.0, -500.0, -90.0 ], amounts(signed(nil, 1000.0, rows))
   end
 
-  test "keeps unsigned amounts as they are, since most rows disagree with any convention" do
+  test "signs a bank account's unsigned amounts from the balance" do
     merged = signed(false, 1000.0, [ [ "2024-01-02", 10.0, 990.0 ], [ "2024-01-03", 400.0, 590.0 ],
                                      [ "2024-01-04", 500.0, 1090.0 ], [ "2024-01-05", 90.0, 1000.0 ] ])
 
-    assert_equal [ 10.0, 400.0, 500.0, 90.0 ], amounts(merged)
+    assert_equal [ -10.0, -400.0, 500.0, -90.0 ], amounts(merged)
+  end
+
+  test "fixes a bank account's withdrawals read as deposits when they are most of the rows" do
+    merged = signed(false, 1000.0, [ [ "2024-01-02", -100.0, 900.0 ], [ "2024-01-03", 2.5, 897.5 ], [ "2024-01-04", 6.8, 890.7 ],
+                                     [ "2024-01-05", 8.2, 882.5 ], [ "2024-01-06", 1.6, 884.1 ] ])
+
+    assert_equal [ -100.0, -2.5, -6.8, -8.2, 1.6 ], amounts(merged)
+  end
+
+  test "keeps the signs of an overdrawn account that prints what is owed as a positive balance" do
+    merged = signed(false, 1000.0, [ [ "2024-01-02", -50.0, 1050.0 ], [ "2024-01-03", -20.0, 1070.0 ], [ "2024-01-04", 900.0, 170.0 ] ])
+
+    assert_equal [ -50.0, -20.0, 900.0 ], amounts(merged)
+  end
+
+  test "keeps a card's unsigned amounts, since most rows disagree with the balance" do
+    merged = signed(true, 200.0, [ [ "2024-01-02", 50.0, 250.0 ], [ "2024-01-03", 300.0, 550.0 ], [ "2024-01-04", 200.0, 350.0 ] ])
+
+    assert_equal [ 50.0, 300.0, 200.0 ], amounts(merged)
   end
 
   test "fixes a single mis-signed row on a bank account" do

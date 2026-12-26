@@ -870,7 +870,8 @@ class PdfImport < Import
         return
       end
 
-      # The amounts are in the statement's currency; an account in another
+      # The amounts are in the statement's currency, or their section's when a
+      # multi-currency statement was read by rules; an account in another
       # currency converts them when it syncs.
       currency = document_currency_code || account&.currency || statement_currency_code
       candidates = extracted_transactions.map.with_index(1) do |txn, index|
@@ -883,7 +884,7 @@ class PdfImport < Import
           original_name: txn["original_name"].presence,
           category: txn["category"].to_s,
           notes: txn["notes"].to_s,
-          currency: currency
+          currency: self.class.iso_currency(txn["currency"]) || currency
         )
       end
 

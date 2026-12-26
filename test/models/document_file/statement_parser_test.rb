@@ -52,6 +52,69 @@ class DocumentFile::StatementParserTest < ActiveSupport::TestCase
     assert_equal({ start_date: "2026-10-01", end_date: "2026-10-03" }, result.period)
   end
 
+  MULTI_CURRENCY_PAGE = BANK_PAGE.sub(/CURRENCY: US DOLLAR.*/m, <<~TEXT)
+    CURRENCY: THAILAND BAHT
+                  Balance Brought Forward                                              THB 0.10
+                  Total Balance Carried Forward in THB:      0.00           0.00           0.10
+    CURRENCY: UNITED STATES DOLLAR
+                  Balance Brought Forward                                              USD 900.00
+    04/10/2026    Advice Remittance                           600.00                          300.00
+                  Balance Carried Forward                                              USD 300.00
+    CURRENCY: UNITED STATES DOLLAR
+                  Balance Brought Forward                                              USD 300.00
+    31/10/2026    Interest                                                       0.08         300.08
+                  Total Balance Carried Forward in USD:    600.00           0.08         300.08
+  TEXT
+
+  test "reads each currency section with its own balances and labels its rows" do
+    result = DocumentFile::StatementParser.parse([ MULTI_CURRENCY_PAGE ])
+
+    assert_equal [ "SGD" ] * 5 + %w[USD USD], result.transactions.map { |t| t[:currency] }
+    assert_equal [ -600.0, 0.08 ], result.transactions.last(2).map { |t| t[:amount] }
+    assert_equal 1000, result.opening_balance
+    assert_equal 2475.3, result.closing_balance.to_f
+  end
+
+  test "gives up when any currency section does not reconcile" do
+    assert_nil DocumentFile::StatementParser.parse([ MULTI_CURRENCY_PAGE.sub("0.08         300.08", "0.09         300.08") ])
+  end
+
+  test "gives up when a section's balances differ with no row read between them" do
+    row = /^04.10.2026    Advice Remittance.*?(?=              Total Balance Carried Forward in USD)/m
+    assert_match row, MULTI_CURRENCY_PAGE
+
+    assert_nil DocumentFile::StatementParser.parse([ MULTI_CURRENCY_PAGE.sub(row, "") ])
+  end
+
+  test "gives up when a section with rows does not say its currency" do
+    page = MULTI_CURRENCY_PAGE.gsub("UNITED STATES DOLLAR", "FOREIGN").gsub("USD ", "").gsub("in USD:", ":")
+
+    assert_nil DocumentFile::StatementParser.parse([ page ])
+  end
+
+  test "reads a row with a few margin characters before its date" do
+    result = DocumentFile::StatementParser.parse([ BANK_PAGE.sub("8    02/10/2026", "2/    02/10/2026") ])
+
+    assert_equal [ -17.7, -500.0, 2000.0, -3.5, -3.5 ], result.transactions.map { |t| t[:amount] }
+  end
+
+  test "takes a dated balance forward as the opening balance and the currency from the header" do
+    page = <<~TEXT
+      1 EXAMPLE ROAD                                                 CURRENCY           : INR
+         Date                   Description               Deposit        Withdrawal        Balance
+      01 Nov 2026   01 Nov 2026 BALANCE FORWARD                                             2,000.00
+      02 Nov 2026   01 Nov 2026 ONLINE FUND TRANSFER                         300.00         1,700.00
+      11 Nov 2026   11 Nov 2026 NEFT INWARD                 690.00                          2,390.00
+                                Total                       690.00           300.00         2,390.00
+    TEXT
+
+    result = DocumentFile::StatementParser.parse([ page ])
+
+    assert_equal [ -300.0, 690.0 ], result.transactions.map { |t| t[:amount] }
+    assert_equal %w[INR INR], result.transactions.map { |t| t[:currency] }
+    assert_equal 2000, result.opening_balance
+  end
+
   test "keeps a row's detail lines across a blank line and stray margin characters" do
     page = <<~TEXT
                             Transaction Details as at 31 Oct 2026

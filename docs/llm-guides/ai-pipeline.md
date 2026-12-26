@@ -464,9 +464,14 @@ flowchart LR
   local OCR). `OPENAI_SUPPORTS_PDF_PROCESSING=false` turns off page images, not PDF import.
 - **The balance column settles signs.** `ExtractBankStatement` asks for each row's printed running
   balance. When the caller says whether the account is a liability (`Ai::PdfReading#extract(liability:)`)
-  and at least `MIN_BALANCE_CHECKS` rows' balance changes match their amounts, the few rows that
-  disagree with the account's direction are flipped; when most disagree, or the type is unknown,
-  the model's signs stay.
+  and at least `MIN_BALANCE_CHECKS` rows' balance changes match their amounts, the rows that
+  disagree with the account's direction are flipped. The model's signs stay when the type is
+  unknown or the balance seems printed the other way round: most rows disagree on a card, nearly
+  all (`INVERTED_SHARE`) on a bank account.
+- **A row's currency comes from its section when rules read the statement.**
+  `DocumentFile::StatementParser` reads each "CURRENCY:" section of a multi-currency statement with
+  its own balances, and every section must reconcile. Rows the model reads all take the statement's
+  one currency.
 - **PDF import extracts in three steps** (`PdfImport::Extraction`, run by `ProcessPdfJob`): under
   Auto, rules read a statement that reconciles or a dated history exactly
   (`DocumentFile::StatementParser`, `DocumentFile::TransactionHistoryParser`, read_with `rules`);

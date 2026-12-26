@@ -32,6 +32,9 @@ class Ai::Generations::ExtractBankStatement < Ai::Generation
   DATE_WINDOW = 120
   # Balance-checked rows needed before the balance column overrides the model's signs.
   MIN_BALANCE_CHECKS = 3
+  # Share of a bank account's balance-checked rows that must disagree with the balance column
+  # before the column is taken to be printed the other way round.
+  INVERTED_SHARE = 0.9
   MIN_DATES_ANCHORED = 0.5
   # A yearless date may resolve this far outside the printed period: rows post a few days either side.
   PERIOD_SLACK = 7.days
@@ -254,13 +257,13 @@ class Ai::Generations::ExtractBankStatement < Ai::Generation
   def self.transactions(value) = Array(value[:transactions]).reject { _1[:amount]&.zero? }
 
   # The running balance settles each row's direction more reliably than the model, which can be
-  # misled by wording ("FAST Collection" is money out). Rows whose balance change equals their
-  # amount are balance-checked. A bank balance rises with money in and a card balance with
-  # charges, so when the caller says which this is and most checked rows already agree, the few
-  # that disagree are flipped. When most disagree, the statement prints its balance some other way
-  # (an owed balance as a negative number) or the model returned unsigned amounts, and the signs
-  # are left alone, as they are when the caller doesn't know the account type or fewer than
-  # MIN_BALANCE_CHECKS rows can be checked. Rows without a usable balance keep the model's sign.
+  # misled by wording ("FAST Collection" is money out) or lose the columns on a page whose heading
+  # didn't survive as text. Rows whose balance change equals their amount are balance-checked, and
+  # those whose sign disagrees with it are flipped: a bank balance rises with money in and a card
+  # balance with charges. The signs are left alone when the caller doesn't know the account type,
+  # when fewer than MIN_BALANCE_CHECKS rows can be checked, and when the statement seems to print
+  # its balance the other way round (.balance_inverted?). Rows without a usable balance keep the
+  # model's sign.
   # Rows keep their :balance; .statement drops it.
   def self.with_signs_from_balances(value, liability:)
     rows = Array(value[:transactions])
@@ -319,9 +322,20 @@ class Ai::Generations::ExtractBankStatement < Ai::Generation
         disagreeing = checked.reject do |i|
           rows[i][:amount].positive? == (rises_with_inflow ? deltas[i].positive? : deltas[i].negative?)
         end
-        return if disagreeing.empty? || disagreeing.size * 2 >= checked.size
+        return if disagreeing.empty? || balance_inverted?(rows.values_at(*checked), disagreeing.size, liability:)
 
         rows.each_with_index.map { |row, i| disagreeing.include?(i) ? row.merge(amount: -row[:amount]) : row }
+      end
+
+      # Whether the disagreement is the statement's way of printing its balance, not the model's
+      # mistakes. A card may print what is owed as a negative number, so most rows disagreeing is
+      # enough. A bank account does so only when overdrawn (what is owed, as a positive number):
+      # then nearly every row disagrees. A model can get most of a page wrong, so a mere majority
+      # says nothing there, and neither do amounts with no minus sign at all.
+      def balance_inverted?(checked_rows, disagreeing, liability:)
+        return disagreeing * 2 >= checked_rows.size if liability
+
+        disagreeing >= checked_rows.size * INVERTED_SHARE && checked_rows.any? { _1[:amount].negative? }
       end
 
       # A balance as printed: "1,050.00 DR", "35.00Dr." or OD is overdrawn on a bank account and
