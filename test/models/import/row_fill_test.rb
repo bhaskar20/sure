@@ -71,6 +71,21 @@ class Import::RowFillTest < ActiveSupport::TestCase
     assert_equal [ "12.50" ], @import.tap { _1.number_format = "1 234,56" }.number_readings("12.50")
   end
 
+  test "a two-digit year in a file with four is read again" do
+    configure("Day,Amount\n15/03/24,5\n", date_format: "%d/%m/%Y")
+    answer({ id: 1, date: "2024-03-15" })
+    fill
+    assert_equal [ "15/03/2024" ], cells(1, :date)
+  end
+
+  test "a balance pushed past the last header isn't the amount" do
+    configure("Day,Name,Out,In,Balance\n2024-03-01,a,5,,100\n2024-03-02,b,6,,94\n2024-03-03,Pay, Acme,,500.00,1500.00\n",
+              amount_type_strategy: "split_columns", amount_col_label: "Out", inflow_col_label: "In")
+    answer({ id: 3, amount: 1500, direction: "in" })
+    fill
+    assert_equal [ "" ], cells(3, :amount)
+  end
+
   test "with a type column the answer has to agree with a type other rows have" do
     settings = { amount_type_strategy: "custom_column", entity_type_col_label: "Type", amount_type_identifier_value: "Credit", amount_type_inflow_value: "inflows_positive" }
     configure("Day,Amount,Type,Extra\n2024-03-01,5,Credit,\n2024-03-02,,Credit,9 paid\n2024-03-03,,Credit,8 paid\n2024-03-04,Acme,50.00,\n", **settings)
@@ -89,6 +104,13 @@ class Import::RowFillTest < ActiveSupport::TestCase
     row.update_and_sync({ "date" => "2 March 2024" }, { "date" => "2 March 2024" })
 
     assert_equal [ "2024-03-02", %w[date] ], cells(2, :date, :ai_filled)
+  end
+
+  test "a cell nobody filled can be set back to what the page showed" do
+    row = @import.rows.find_by!(source_row_number: 1)
+    row.update_and_sync(name: "Lunch")
+    row.update_and_sync({ "name" => "Coffee" }, { "name" => "Coffee" })
+    assert_equal "Coffee", row.reload.name
   end
 
   test "a cell the user fixed while the model read is kept" do

@@ -18,7 +18,7 @@ class Import::RowsController < ApplicationController
       if @import.configuration_locked?
         locked = true
       else
-        @row.update_and_sync(row_params.merge(counterparty_params), shown_params)
+        @row.reload.update_and_sync(row_params.merge(counterparty_params), shown_params)
       end
     end
     return redirect_to(import_path(@import), alert: t("imports.configuration_locked")) if locked

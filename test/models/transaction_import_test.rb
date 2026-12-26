@@ -681,6 +681,12 @@ class TransactionImportTest < ActiveSupport::TestCase
     assert_equal [ "", "", "" ], rows[4, 3].map(&:amount), "neither the balance nor half of an unreadable row is used"
   end
 
+  test "a row shifted by a stray comma is left blank, but a header shorter than every row isn't a shift" do
+    assert_equal [ "-5.0", "-5.0", "", "" ], split_rows("Date,Desc,Out,In,Balance\n2024-01-01,a,5,,1\n2024-01-01,b,5,,1\n2024-01-02,Rent, Unit 12,500.00,,1\n2024-01-03,Rent, 12,500.00,,1\n").map(&:amount)
+
+    assert_equal [ "-5.0", "6.0" ], split_rows("Date,Out,In\n2024-01-01,EUR 5,,x\n2024-01-02,,6,y\n").map(&:amount)
+  end
+
   test "a money-out column written with minus signs is still money out" do
     rows = split_rows("Date,Out,In\n2024-01-01,-12.50,\n2024-01-02,(4.00),\n2024-01-03,,2500\n2024-01-04,10,\n")
 
@@ -706,7 +712,8 @@ class TransactionImportTest < ActiveSupport::TestCase
     def split_rows(csv)
       @import.update!(raw_file_str: csv, col_sep: ",", date_col_label: "Date", date_format: "%Y-%m-%d", number_format: "1,234.56",
                       amount_type_strategy: "split_columns", amount_col_label: "Out", inflow_col_label: "In")
+      @import = Import.find(@import.id)   # parsed once per instance
       @import.generate_rows_from_csv
-      @import.rows.ordered.to_a
+      @import.rows.reload.ordered.to_a
     end
 end

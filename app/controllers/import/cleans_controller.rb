@@ -20,6 +20,9 @@ class Import::CleansController < ApplicationController
     if params[:view] == "errors"
       rows = rows.reject { |row| row.valid? }
     elsif params[:view] == "filled"
+      # Editing a filled cell unmarks it, so a reload can find none left.
+      return redirect_to(import_clean_path(@import)) if rows.none? { |row| row.ai_filled.any? }
+
       rows = rows.select { |row| row.ai_filled.any? }
     end
 

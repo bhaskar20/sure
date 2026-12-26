@@ -56,6 +56,15 @@ class Import::CleansControllerTest < ActionDispatch::IntegrationTest
     assert_match(/column settings couldn/, CGI.unescapeHTML(response.body))
   end
 
+  test "the filled view goes back to every row once none is marked" do
+    import = import_with_filled_row
+    import.rows.update_all(ai_filled: [])
+
+    get import_clean_path(import, view: "filled")
+
+    assert_redirected_to import_clean_path(import)
+  end
+
   test "filled cells are marked, and can be shown alone" do
     import = import_with_filled_row
 

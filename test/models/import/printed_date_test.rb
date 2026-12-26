@@ -23,6 +23,11 @@ class Import::PrintedDateTest < ActiveSupport::TestCase
     assert prints?("25/04/24", "2024-04-25", "%Y-%m-%d")
   end
 
+  test "a D/MM/YYYY file is day-first, and a month in capitals may lack its accent" do
+    assert prints?("03-04-2024", "2024-04-03", "%e/%m/%Y")
+    assert prints?("01 AOUT 2024", "2024-08-01", "%d/%m/%Y")
+  end
+
   private
     def prints?(cell, date, format = "%Y-%m-%d") = Import::PrintedDate.new(cell, date_format: format).prints?(Date.iso8601(date))
 end

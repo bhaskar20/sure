@@ -851,16 +851,29 @@ class Import < ApplicationRecord
     # What exports write in an amount column that has no value for the row.
     EMPTY_AMOUNT = %r{\A(?:[^[:alnum:]]*|n/?a|null|nil|none)\z}i
 
-    # Money in less money out, blank when neither column has a number. Anything else in a column
-    # (text shifted into it by a stray comma) leaves the row blank too: the other column's number
-    # may then be this one's.
+    # A word beside an amount: more than a currency code.
+    WORD = /[[:alpha:]]{4,}/
+
+    # Money in less money out, blank when neither column has a number. Text in a column, or a cell
+    # past the last header, means a stray comma shifted the row, which is then left blank too: one
+    # column's number may be the other's.
     def split_csv_amount(row)
       cells = [ inflow_col_label, amount_col_label ].map { csv_value(row, _1) }
       numbers = cells.map { sanitize_number(_1, parentheses_negative: true) }
-      return "" if numbers.all?(&:blank?) || cells.zip(numbers).any? { |cell, number| number.blank? && !cell.to_s.match?(EMPTY_AMOUNT) }
+      return "" if numbers.all?(&:blank?) || overflowing?(row)
+      return "" if cells.zip(numbers).any? { |cell, number| !cell.to_s.match?(EMPTY_AMOUNT) && (number.blank? || cell.match?(WORD)) }
 
       inflow, outflow = numbers.map(&:to_d)
       (inflow - outflow * outflow_column_sign).to_s("F")
+    end
+
+    # Whether the row has a value past the last header, unless most rows do: then the header is short.
+    def overflowing?(row)
+      overflow = ->(cells) { cells.any? { |header, value| header.nil? && value.present? } }
+      return false unless overflow.call(row)
+
+      @short_header = csv_rows.count(&overflow) * 2 > csv_rows.size if @short_header.nil?
+      !@short_header
     end
 
     # Some files also write money out with a minus sign. The column's usual sign decides, so the odd

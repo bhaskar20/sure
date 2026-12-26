@@ -23,14 +23,19 @@ class Import::RowFill
     end
 
     # The fields of `row` the mapping left without a readable value. A date that reads but is out
-    # of range is the file's own, not one to look for again.
+    # of range is the file's own, not one to look for again, unless a two-digit year was read as
+    # one of the first century.
     def unread_fields(row)
       return [] if row.valid?
 
       FIELDS.fetch(row.import.type).select do |field|
         next false unless row.errors.key?(field)
 
-        field != "date" || row.import.try_parse_date_sample(row.date.to_s, format: row.import.date_format).nil?
+        next true unless field == "date"
+
+        date_format = row.import.date_format
+        date = row.import.try_parse_date_sample(row.date.to_s, format: date_format)
+        date.nil? || (!date_format.start_with?("%Y") && Date.iso8601(date).year < 100)
       end
     end
 
@@ -188,6 +193,7 @@ class Import::RowFill
       number = answer&.to_d&.abs or return
       own = fields.filter_map { import["#{_1}_col_label"] }
       number if cells.any? do |header, cell|
+        header ||= import.csv_headers.last   # pushed past it by a stray comma
         import.number_readings(cell).any? { _1.to_d.abs == number } && (own.include?(header) || !number_column?(header))
       end
     end

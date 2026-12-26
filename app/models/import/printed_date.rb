@@ -13,11 +13,12 @@ class Import::PrintedDate
       }.map { normalize(_1) }.uniq
     end
 
-    def normalize(name) = name.to_s.downcase.delete(".")
+    # Without accents, which capitals often drop (AOUT).
+    def normalize(name) = name.to_s.unicode_normalize(:nfd).gsub(/\p{Mn}/, "").downcase.delete(".")
   end
 
   def initialize(cell, date_format:)
-    @cell, @date_format = cell.to_s.gsub(TIME, " "), date_format
+    @cell, @date_format = cell.to_s.unicode_normalize(:nfc).gsub(TIME, " "), date_format
   end
 
   def prints?(date)
@@ -50,6 +51,6 @@ class Import::PrintedDate
 
     def year?(number, date) = [ date.year, date.year % 100 ].include?(number)
 
-    def day_first? = @date_format.match?(/\A%d.*%[mb]/)
-    def month_first? = @date_format.match?(/\A%[mb].*%d/)
+    def day_first? = @date_format.match?(/\A%[de].*%[mb]/)
+    def month_first? = @date_format.match?(/\A%[mb].*%[de]/)
 end
