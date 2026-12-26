@@ -9,7 +9,7 @@ class Ai::RouterTest < ActiveSupport::TestCase
 
   test "chat, bills and document search need the person's own AI switch" do
     use_ai_routes
-    assert_equal %i[chat bill_setup extract_pdf embed search_documents],
+    assert_equal %i[chat bill_setup extract_pdf read_csv embed search_documents],
                  Ai::Routes.features.select { Ai::Routes.fetch(_1)[:consent] == :user }
 
     @user.update!(ai_enabled: false)
