@@ -449,7 +449,7 @@ class PdfImport < Import
     # String keys: every reader here digs with strings, and jsonb keeps the hash as assigned
     # until the record is reloaded.
     data = extraction.data
-    data = data.merge("transactions" => PdfImport::SourcePages.new(pdf_reading.text_pages).call(data["transactions"])) if data["transactions"].present?
+    data = data.merge("transactions" => PdfImport::SourcePages.new(pdf_reading.text_pages, file: pdf_reading.file).call(data["transactions"])) if data["transactions"].present?
     return unless with_claim(reread_token) { update!(extracted_data: data, **extraction.attributes) }
     return unless with_claim(reread_token) { sync_statement_metadata_from_extracted_data(data); true }
 
@@ -595,7 +595,8 @@ class PdfImport < Import
 
       previous = { status:, read_as: self.read_as }
       attempt = SecureRandom.uuid
-      update!(read_as:, status: :importing, reread_token: attempt, claim: "read", processing_progress: self.class.fresh_progress)
+      update!(read_as:, status: :importing, reread_token: attempt, claim: "read",
+              processing_progress: self.class.fresh_progress.merge(processing_progress.slice("page_count"))) # same document
       attempt
     end
     return false unless token

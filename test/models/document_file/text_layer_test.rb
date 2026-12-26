@@ -47,7 +47,7 @@ class DocumentFile::TextLayerTest < ActiveSupport::TestCase
   end
 
   test "tells a page with nothing on it from one that draws something" do
-    assert_equal [ 1, 3 ], DocumentFile::TextLayer.empty_page_numbers(pdf([ nil, "q 612 0 0 792 0 0 cm /Im0 Do Q", "q Q", "BT (x) Tj ET" ]))
+    assert_equal [ 1, 3 ], DocumentFile::TextLayer.empty_page_numbers(pdf([ nil, "q 612 0 0 792 0 0 cm /Im0 Do Q", "q Q", "BT (x) Tj ET", "q BI/W 1/H 1/BPC 1/IM true ID x EI Q" ]))
   end
 
   private

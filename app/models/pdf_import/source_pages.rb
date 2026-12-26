@@ -1,13 +1,15 @@
 # Which page of the statement each extracted transaction is printed on, for the review. Worked out
 # from the document's text (its text layer, or local OCR of a scan) by looking for the amount and,
-# when several pages print it or a page has no text to look in, the description. A transaction that can't be placed on one page gets
-# none: a wrong page is worse than no page.
+# when several pages print it or a page couldn't be read, the description. A transaction that can't
+# be placed on one page gets none: a wrong page is worse than no page.
 class PdfImport::SourcePages
   # A number with an amount's decimals: 1,23,456.78, 1,234.56, 1.234,56, 1 234,56 or 12.50.
   AMOUNT = /(?<![\d.,])\d{1,2}(?:,\d{2})+,\d{3}\.\d{2}(?!\d)|(?<![\d.,])\d{1,3}(?:[., '’\u00A0\u202F]\d{3})*[.,]\d{2}(?!\d)|(?<![\d.,])\d+[.,]\d{2}(?!\d)/
 
-  def initialize(pages)
+  # file: the DocumentFile, to tell a blank page that has nothing on it from one not read.
+  def initialize(pages, file: nil)
     @pages = pages
+    @file = file
   end
 
   # The transactions (string keys), each with its "page" where one is certain.
@@ -18,16 +20,23 @@ class PdfImport::SourcePages
   end
 
   private
-    attr_reader :pages
+    attr_reader :pages, :file
 
     def page_of(transaction)
       amount = format("%.2f", transaction["amount"].to_d.abs).delete(".").to_i
       candidates = amounts.each_index.select { amounts[_1].include?(amount) }
-      if candidates.many? || texts.any?(&:blank?)
+      if candidates.many? || unread_page?
         name = squish(transaction["original_name"].presence || transaction["name"])
         candidates = name.present? ? candidates.select { texts[_1].include?(name) } : []
       end
       candidates.first + 1 if candidates.one?
+    end
+
+    def unread_page?
+      return @unread_page if defined?(@unread_page)
+
+      blank = texts.each_index.select { texts[_1].blank? }.map(&:succ)
+      @unread_page = blank.any? && (blank - (file&.empty_page_numbers || [])).any?
     end
 
     # Every amount each page prints, in hundredths. A space may group thousands or separate the

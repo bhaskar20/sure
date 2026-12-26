@@ -54,6 +54,9 @@ class PdfImport::SourcePagesTest < ActiveSupport::TestCase
     pages = [ "Total 100.00\nBus 4.50", "" ]
 
     assert_equal [ nil, 1 ], placed(pages, [ "Rent", 100.0 ], [ "Bus", 4.5 ])
+
+    nothing_on_page_2 = PdfImport::SourcePages.new(pages, file: stub(empty_page_numbers: [ 2 ]))
+    assert_equal 1, nothing_on_page_2.call([ { "name" => "Rent", "amount" => 100.0 } ]).sole["page"]
   end
 
   private

@@ -13,7 +13,7 @@ module DocumentFile::TextLayer
   end
 
   # Operators that put something on a page: text, painted paths, shadings, images and forms.
-  DRAWING = /(?<![^\s\]>)])(?:Tj|TJ|'|"|f|F|f\*|B|B\*|b|b\*|S|s|sh|Do|BI)(?!\S)/
+  DRAWING = /(?<![^\s\]>)])(?:Tj|TJ|'|"|f|F|f\*|B|B\*|b|b\*|S|s|sh|Do|BI)(?=[\s\/\[(<%]|\z)/
 
   # The numbers of the pages that draw nothing at all, so there is nothing on them to read. A page
   # with a scan and no text isn't one, and a page that can't be inspected isn't counted.
