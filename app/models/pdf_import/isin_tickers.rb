@@ -13,7 +13,7 @@ class PdfImport::IsinTickers
   end
 
   # The reading's investment data (string keys). An entry without a ticker gets the statement's own
-  # one, or "listings": the ticker and exchange of each listing found, the likeliest first.
+  # one, marked "ticker_from_isin", or "listings": the ticker and exchange of each listing found, the likeliest first.
   def fill(investment)
     entries = %w[holdings trades].flat_map { Array(investment[_1]) }
     printed = entries.select { _1["ticker"].present? && isin_of(_1) }.to_h { [ isin_of(_1), _1["ticker"] ] }
@@ -28,7 +28,7 @@ class PdfImport::IsinTickers
       Array(investment[key]).map do |entry|
         next entry if entry["ticker"].present? || (isin = isin_of(entry)).nil?
 
-        printed[isin] ? entry.merge("ticker" => printed[isin]) : entry.merge({ "listings" => found[isin] }.compact)
+        printed[isin] ? entry.merge("ticker" => printed[isin], "ticker_from_isin" => true) : entry.merge({ "listings" => found[isin] }.compact)
       end
     end)
   end

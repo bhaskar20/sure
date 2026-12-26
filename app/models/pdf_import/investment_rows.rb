@@ -60,10 +60,10 @@ class PdfImport::InvestmentRows
     def adjustment_rows(trades)
       return [] unless statement_date
 
-      holdings = entries("holdings")
-      printed = holdings.select { _1["listings"].blank? }.filter_map { ticker_of(_1) }
       # A position listed twice, once by ticker and once by ISIN, is one position.
-      holdings.reject { _1["listings"].present? && ticker_of(_1).in?(printed) }.filter_map do |holding|
+      by_isin, printed = entries("holdings").partition { _1["listings"].present? || _1["ticker_from_isin"] }
+      by_isin = by_isin.uniq { ticker_of(_1) || _1 }.reject { ticker_of(_1).in?(printed.filter_map { |holding| ticker_of(holding) }) }
+      (printed + by_isin).filter_map do |holding|
         ticker = ticker_of(holding)
         quantity = holding["quantity"]&.to_d
         next unless ticker && quantity
@@ -99,32 +99,60 @@ class PdfImport::InvestmentRows
       Array(data[key]).map { |entry| entry["listings"].present? ? entry.merge(listing_for(entry["listings"]).to_h) : entry }
     end
 
-    # The same security can trade under several tickers, so the one the account already holds is it.
-    # When the account holds something the statement doesn't account for, that may be this security
-    # under a ticker nobody listed: then none is taken, rather than adding the position twice.
+    # The same security can trade under several tickers, so one the statement prints elsewhere or the
+    # account has held is it. None is taken when that is unclear, or while the account holds something
+    # the statement doesn't account for: adding a position twice is worse than leaving it out.
     def listing_for(listings)
-      return listings.first unless account
-
       tickers = listings.pluck("ticker")
-      held = held_securities.select { |ticker, _| ticker.in?(tickers) }
-      return { "ticker" => held.first.first, "exchange_operating_mic" => held.first.last } if held.one?
+      known = (printed_tickers + account_securities.map(&:ticker)).uniq
+      match, *others = known & tickers
+      return if others.any?
+      return known_listing(match, listings) if match
 
-      listings.first if held.empty? && unexplained_holdings.empty?
+      related = known.map { base_ticker(_1) } & tickers.map { base_ticker(_1) }   # VWCE and VWCE.DE
+      listings.first if related.empty? && unexplained_holdings.empty?
     end
 
-    # [ticker, exchange] of each security the account holds on the statement date, or ever when the
-    # statement has no date.
-    def held_securities
-      @held_securities ||= account.holdings.joins(:security).where(date: ..(statement_date || Date.current))
-                                  .order(:security_id, date: :desc)
-                                  .pluck(:security_id, "UPPER(securities.ticker)", "securities.exchange_operating_mic", :qty)
-                                  .uniq(&:first).select { _1.last.to_d.nonzero? }.map { _1[1, 2] }
+    # A printed ticker carries no exchange, like the statement's other rows of it. A held one has the
+    # held security's, unless its exchange says it's another company's ticker.
+    def known_listing(ticker, listings)
+      return { "ticker" => ticker, "exchange_operating_mic" => nil } if ticker.in?(printed_tickers)
+
+      exchanges = account_securities.select { _1.ticker == ticker }.map(&:exchange).uniq
+      listed = listings.select { _1["ticker"] == ticker }.map { Security.canonical_exchange_operating_mic(_1["exchange_operating_mic"]) }
+      return unless exchanges.one?
+
+      exchange = exchanges.first
+      return if exchange.present? && listed.all?(&:present?) && listed.exclude?(Security.canonical_exchange_operating_mic(exchange))
+
+      { "ticker" => ticker, "exchange_operating_mic" => exchange }
+    end
+
+    def base_ticker(ticker) = ticker.split(".").first
+
+    def printed_tickers
+      @printed_tickers ||= %w[holdings trades].flat_map { Array(data[_1]) }.filter_map { ticker_of(_1) }.uniq
+    end
+
+    Held = Data.define(:ticker, :exchange, :open)
+
+    # Every security the account has held, sold ones included; open: held on the statement date.
+    def account_securities
+      return [] unless account
+
+      @account_securities ||= begin
+        holdings = account.holdings.joins(:security)
+        open = holdings.where(date: ..(statement_date || Date.current)).order(:security_id, date: :desc)
+                       .pluck(:security_id, :qty).uniq(&:first).select { _1.last.to_d.nonzero? }.map(&:first)
+        holdings.distinct.pluck(:security_id, "UPPER(securities.ticker)", "securities.exchange_operating_mic")
+                .map { |id, ticker, exchange| Held.new(ticker:, exchange:, open: id.in?(open)) }
+      end
     end
 
     def unexplained_holdings
       @unexplained_holdings ||= begin
-        stated = %w[holdings trades].flat_map { Array(data[_1]) }.flat_map { [ ticker_of(_1), *Array(_1["listings"]).pluck("ticker") ] }
-        held_securities.map(&:first) - stated
+        found = %w[holdings trades].flat_map { Array(data[_1]) }.flat_map { Array(_1["listings"]).pluck("ticker") }
+        account_securities.select(&:open).map(&:ticker) - printed_tickers - found
       end
     end
 

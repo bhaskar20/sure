@@ -56,7 +56,7 @@ class PdfImport::InvestmentRowsTest < ActiveSupport::TestCase
   test "a position found by ISIN is the listing the account holds, on its exchange" do
     @import.update!(account: @account)
     securities(:aapl).update!(exchange_operating_mic: "XNAS")
-    read(holdings: [ holding(nil, 15).merge(listings: [ listing("APC", "XETR"), listing("AAPL", "XFRA") ]) ], trades: [])
+    read(holdings: [ holding(nil, 15).merge(listings: [ listing("APC", "XETR"), listing("AAPL", "XNAS") ]) ], trades: [])
 
     row = PdfImport::InvestmentRows.new(@import).attributes.sole
 
@@ -74,10 +74,47 @@ class PdfImport::InvestmentRowsTest < ActiveSupport::TestCase
     assert_equal %w[VWCE XETR], PdfImport::InvestmentRows.new(@import).attributes.sole.values_at(:ticker, :exchange_operating_mic)
   end
 
+  test "a position found by ISIN takes the ticker the statement prints for it elsewhere" do
+    @account.holdings.delete_all
+    @import.update!(account: @account)
+    found = holding(nil, 10).merge(listings: [ listing("VWCE", "XETR"), listing("VWRA", "XLON") ])
+
+    read(holdings: [ found ], trades: [ trade("2024-03-10", "buy", "VWRA", 10) ])
+    assert_equal [ "VWRA" ], tickers, "the trade already explains the position"
+
+    read(holdings: [ holding("VWRA", 10), found ], trades: [])
+    assert_equal [ "VWRA" ], tickers
+  end
+
+  test "a trade found by ISIN on a position since sold is the one the account recorded" do
+    @import.update!(account: @account)
+    @account.holdings.create!(security: securities(:aapl), date: Date.new(2024, 3, 20), qty: 0, price: 100, amount: 0, currency: "USD")
+    @account.entries.create!(date: Date.new(2024, 3, 20), name: "Sell AAPL", amount: -1000, currency: "USD",
+                             entryable: Trade.new(security: securities(:aapl), qty: -10, price: 100, currency: "USD"))
+
+    read(holdings: [], trades: [ trade("2024-03-20", "sell", nil, 10).merge(listings: [ listing("APC", "XETR"), listing("AAPL", securities(:aapl).exchange_operating_mic) ]) ])
+
+    assert_empty tickers
+  end
+
+  test "a held ticker on another exchange, or one that may be the same, takes no listing" do
+    @import.update!(account: @account)
+    securities(:aapl).update!(exchange_operating_mic: "XNAS")
+
+    read(holdings: [ holding(nil, 15).merge(listings: [ listing("AAPL", "XETR") ]) ], trades: [])
+    assert_empty tickers
+
+    read(holdings: [ holding("AAPL", 10), holding(nil, 15).merge(listings: [ listing("AAPL.DE", "XETR") ]) ], trades: [])
+    assert_empty tickers
+  end
+
   test "a position listed by ticker and again by ISIN is adjusted once" do
     @import.update!(account: @account)
     read(holdings: [ holding("AAPL", 15), holding(nil, 15).merge(listings: [ listing("AAPL", "XNAS") ]) ], trades: [])
 
+    assert_equal 5, PdfImport::InvestmentRows.new(@import).attributes.sole[:qty].to_d
+
+    read(holdings: [ holding("AAPL", 15), holding("AAPL", 15).merge(ticker_from_isin: true) ], trades: [])
     assert_equal 5, PdfImport::InvestmentRows.new(@import).attributes.sole[:qty].to_d
   end
 
@@ -100,6 +137,8 @@ class PdfImport::InvestmentRowsTest < ActiveSupport::TestCase
   end
 
   private
+    def tickers = PdfImport::InvestmentRows.new(@import).attributes.pluck(:ticker)
+
     def listing(ticker, mic) = { ticker:, exchange_operating_mic: mic }
 
     def read(holdings:, trades:)
