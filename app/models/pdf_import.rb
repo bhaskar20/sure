@@ -254,7 +254,7 @@ class PdfImport < Import
 
       PdfImport::CardCredits.new(account: account, transactions: new_transactions).apply! if account.credit_card?
       Transaction.import!(new_transactions, recursive: true) if new_transactions.any?
-      attach_document!(Transaction.where(id: new_transactions.map(&:id)) + reconciled_now.map(&:entryable)) if payment_document?
+      attach_document!(Transaction.where(id: new_transactions.map(&:id))) if payment_document? # a match waits for the user: match_awaiting_document
       reconcile_entries!(reconciled_now, at: reconciled_at)
       link_counterparts!(to_link)
       learn_identifiers!(to_learn)
@@ -534,6 +534,24 @@ class PdfImport < Import
   end
 
   def payment_document? = document_type.in?(PAYMENT_DOCUMENT_TYPES)
+
+  # The transaction already in the account that this receipt or payslip matched, while the PDF
+  # isn't on it yet. The user attaches it, since only they can tell the match is right.
+  def match_awaiting_document
+    return unless payment_document? && complete?
+
+    # From this import's own record: a later statement takes over the entry's reconciliation mark.
+    entry = Entry.where(id: extraction_dependencies, account_id:, entryable_type: "Transaction").where.not(id: entries.select(:id)).first
+    entry if entry && !document_attached?(entry.entryable)
+  end
+
+  # True once the PDF is on the transaction it matched.
+  def attach_document_to_match!
+    return false unless (entry = match_awaiting_document)
+
+    attach_document!([ entry.entryable ])
+    match_awaiting_document.nil?
+  end
 
   def bill_document? = document_type.in?(BILL_DOCUMENT_TYPES)
 
@@ -899,8 +917,6 @@ class PdfImport < Import
       unmatched, matched_entries = partition_already_recorded(candidates)
 
       reconcile_entries!(matched_entries)
-      # A receipt or payslip for a payment the account already has is that payment's evidence.
-      attach_document!(matched_entries.map(&:entryable)) if payment_document?
 
       classifications = if counterparty_classification_enabled?
         remember_statement_identifiers!
@@ -1211,6 +1227,12 @@ class PdfImport < Import
         "notes" => notes.to_s, "category" => "" }
     end
 
+    # Active Storage replaces some characters of a name when it reads it back.
+    def document_attached?(transaction)
+      name = ActiveStorage::Filename.new(pdf_filename.to_s).to_s
+      transaction.attachments.any? { _1.filename.to_s == name }
+    end
+
     # The uploaded PDF on each transaction, once: a receipt or payslip is the payment's evidence.
     def attach_document!(transactions)
       content, filename = pdf_file_content, pdf_filename
@@ -1218,7 +1240,7 @@ class PdfImport < Import
 
       transactions.compact.each do |transaction|
         next unless transaction.is_a?(Transaction)
-        next if transaction.attachments.any? { _1.filename.to_s == filename }
+        next if document_attached?(transaction)
         next if transaction.attachments.size >= Transaction::MAX_ATTACHMENTS_PER_TRANSACTION
 
         transaction.attachments.attach(io: StringIO.new(content), filename:, content_type: "application/pdf")
@@ -1646,9 +1668,12 @@ class PdfImport < Import
     # mark this import solely supported is cleared, and so are older statement-only marks from
     # before owner ids existed. A mark another import owns is never this import's to release, and
     # every write re-checks the owner, so a mark another import took meanwhile is left alone. A NULL
-    # statement id matches nothing.
+    # statement id matches nothing. The import's own list goes too: what still matches is recorded
+    # again when the rows are.
     def release_reconciliations!(account_scope_id)
       return if account_scope_id.blank?
+
+      update_column(:extracted_data, extracted_data.except(RECONCILED_IDS_KEY)) if extracted_data&.key?(RECONCILED_IDS_KEY)
 
       now = Time.current
       owned = Entry.where(account_id: account_scope_id, reconciled_by_import_id: id)

@@ -274,6 +274,23 @@
         <% end %>
       </div>
 
+      <% match = import.match_awaiting_document %>
+      <% if match && AccountPolicy.new(Current.user, match.account).annotate? %>
+        <div class="bg-container border border-primary rounded-xl p-4 space-y-3">
+          <h2 class="font-medium text-primary"><%= t("imports.pdf_import.payment.match_title") %></h2>
+          <p class="text-sm text-secondary px-3 py-2 bg-container-inset rounded-lg">
+            <%= t("imports.pdf_import.payment.match", name: match.name, amount: format_money(match.amount_money.abs), date: l(match.date, format: :long), account: match.account.name) %>
+          </p>
+          <%= render DS::Button.new(
+                text: t("imports.pdf_import.payment.attach"),
+                href: pdf_import_document_attachment_path(import),
+                method: :post,
+                variant: :primary,
+                full_width: true
+              ) %>
+        </div>
+      <% end %>
+
       <div class="bg-container border border-primary rounded-xl p-4 space-y-4">
         <% if import.account_statement.present? %>
           <div class="space-y-2">

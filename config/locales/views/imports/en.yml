@@ -868,6 +868,9 @@ en:
         ready_for_review_description:
           payslip: This payslip's pay isn't in this account yet. Review and publish it to add it as income, with the payslip attached.
           receipt: This receipt's purchase isn't in this account yet. Review and publish it to add it, with the receipt attached.
+        match_title: Already in your account
+        match: "This looks like %{name}, %{amount} on %{date} in %{account}. If that's right, attach this PDF to it."
+        attach: Attach PDF
         publish:
           payslip: Publish Income
           receipt: Publish Purchase

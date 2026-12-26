@@ -30,12 +30,15 @@ class Import::RowsController < ApplicationController
   end
 
   private
+    # Every column the review shows for this kind of import can be saved.
+    def editable_fields = ROW_FIELDS | @import.column_keys
+
     def row_params
-      params.require(:import_row).permit(ROW_FIELDS)
+      params.require(:import_row).permit(editable_fields)
     end
 
     def shown_params
-      params.permit(shown: ROW_FIELDS)[:shown].to_h
+      params.permit(shown: editable_fields)[:shown].to_h
     end
 
     # The Counterparty column is a preview feature of statement imports. An

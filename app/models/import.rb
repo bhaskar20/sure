@@ -734,12 +734,7 @@ class Import < ApplicationRecord
   end
 
   def template_attributes(import_template)
-    # Whether amounts come from one column or two goes with the column labels.
-    strategy = if import_template.split_amount_columns? then "split_columns"
-    elsif split_amount_columns? then "signed_amount"
-    else amount_type_strategy
-    end
-
+    # How amounts are signed goes with the columns it reads: one signed, two, or one and a type.
     import_template.attributes.slice(
       "date_col_label", "amount_col_label", "inflow_col_label", "name_col_label",
       "category_col_label", "tags_col_label", "account_col_label",
@@ -747,8 +742,9 @@ class Import < ApplicationRecord
       "entity_type_col_label", "notes_col_label", "currency_col_label",
       "date_format", "signage_convention", "number_format",
       "exchange_operating_mic_col_label",
-      "rows_to_skip"
-    ).merge("amount_type_strategy" => strategy)
+      "rows_to_skip",
+      "amount_type_strategy", "amount_type_identifier_value", "amount_type_inflow_value"
+    )
   end
 
   # Returns date formats that can successfully parse the file's date samples,

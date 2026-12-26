@@ -207,15 +207,27 @@ class ImportsController < ApplicationController
   end
 
   def apply_template
-    if @import.suggested_template
-      @import.with_lock do
-        @import.apply_template!(@import.suggested_template)
+    if @import.requires_csv_workflow? && (template = @import.suggested_template)
+      regenerated = @import.with_lock do
+        return redirect_to(import_path(@import), alert: t("imports.configuration_locked")) unless @import.pending? || @import.failed?
+
+        @import.apply_template!(template)
         @import.update_columns(column_inference: {})
+        # Rows made with the old settings would be published with the new ones, a sign convention
+        # for one, so they are made again as saving the configuration does.
+        next false unless @import.all_rows.exists?
+
+        @import.generate_rows_from_csv
+        @import.reload.sync_mappings
+        true
       end
+      Import::RowFill.start_later(@import, user: Current.user) if regenerated
       redirect_to import_configuration_path(@import), notice: t(".template_applied")
     else
       redirect_to import_configuration_path(@import), alert: t(".no_template_found")
     end
+  rescue ActiveRecord::RecordInvalid => e
+    redirect_to import_configuration_path(@import), alert: e.record.errors.full_messages.to_sentence.presence || e.message
   end
 
   def destroy

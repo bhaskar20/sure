@@ -5,3 +5,7 @@ en:
       destroy:
         stopped: Stopped. The model may still finish this request.
         not_processing: This import is no longer processing.
+    document_attachments:
+      create:
+        attached: "The PDF is now attached to %{name}."
+        not_attached: The PDF couldn't be attached. It may be too large, or the transaction may already have the most attachments allowed.
