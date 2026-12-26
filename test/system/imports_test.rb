@@ -300,6 +300,24 @@ class ImportsTest < ApplicationSystemTestCase
     assert_equal 0, accounts.where(name: %w[Checking Card]).joins(:entries).where(entries: { entryable_type: "Transaction" }).count
   end
 
+  test "transactions with a money out and a money in column" do
+    import = @user.family.imports.create!(type: "TransactionImport", account: accounts(:depository), col_sep: ",",
+                                          raw_file_str: "Day,Withdrawals,Deposits\n2024-01-01,5.00,\n2024-01-02,,7.00\n")
+    visit import_configuration_path(import)
+
+    select "Day", from: "import[date_col_label]"
+    select "YYYY-MM-DD", from: "import[date_format]"
+    select "Withdrawals", from: "import[amount_col_label]"
+    assert_no_field "import[inflow_col_label]"
+    select "Split columns", from: "import[amount_type_strategy]"
+    assert_no_field "import[signage_convention]"
+    select "Deposits", from: "import[inflow_col_label]"
+    click_on "Apply configuration"
+
+    assert_text "Your data has been cleaned"
+    assert_equal [ 5, -7 ], import.reload.rows.ordered.map(&:signed_amount)
+  end
+
   private
     # DS::Toggle hides its checkbox; people click the switch, its label.
     def click_toggle(aria_label)

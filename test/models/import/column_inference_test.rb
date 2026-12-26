@@ -84,6 +84,20 @@ class Import::ColumnInferenceTest < ActiveSupport::TestCase
     assert_equal [ "Units", "inflows_positive" ], @import.reload.values_at(:qty_col_label, :signage_convention)
   end
 
+  test "a debit and a credit column are both mapped, and neither is when one isn't in the file" do
+    @import.update_columns(raw_file_str: "Datum;Soll;Haben\n01.03.2024;12,50;\n", col_sep: ";")
+    answer(header_line: 1, columns: { date: "Datum", amount: "Soll", inflow: "Haben" }, amount_sign: "split_columns")
+    infer
+    assert_equal [ "split_columns", "Soll", "Haben" ], @import.reload.values_at(:amount_type_strategy, :amount_col_label, :inflow_col_label)
+
+    @import = Import.find(@import.id)
+    @import.update_columns(amount_type_strategy: "signed_amount", amount_col_label: nil, inflow_col_label: nil, column_inference: { "status" => "pending", "token" => "t" })
+    answer(header_line: 1, columns: { date: "Datum", amount: "Soll", inflow: "Kredit" }, amount_sign: "split_columns")
+    infer
+    assert_equal [ "signed_amount", nil, nil, "Datum" ],
+                 @import.reload.values_at(:amount_type_strategy, :amount_col_label, :inflow_col_label, :date_col_label)
+  end
+
   test "an answer naming no column of the file fails and changes nothing" do
     answer(columns: { date: "Nope" }, amount_sign: "inflows_negative")
 

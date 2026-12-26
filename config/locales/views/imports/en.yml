@@ -49,6 +49,18 @@ en:
         next_step: Next step
         all_rows: All rows
         error_rows: Error rows
+        ai_filling: Sure is reading the rows your column settings couldn't. You can fix them yourself in the meantime.
+        ai_filled:
+          one: Sure filled in %{count} row your column settings couldn't read. Check the cells marked with a sparkle.
+          other: Sure filled in %{count} rows your column settings couldn't read. Check the cells marked with a sparkle.
+        ai_left:
+          one: "%{count} row still needs you to fill in a value."
+          other: "%{count} rows still need you to fill in values."
+        ai_failed: Sure couldn't read the rows your column settings didn't fit. Fill them in below.
+        ai_too_many: Your column settings couldn't read %{count} rows. Go back and check the columns, date format and number format.
+        ai_show_filled: Show filled rows
+        ai_show_all: Show all rows
+        ai_filled_cell: Filled in by Sure. Check it against your file.
     configurations:
       update:
         success: Import configured successfully.
@@ -124,6 +136,8 @@ en:
         apply_configuration: Apply configuration
         incomes_are_positive: Incomes are positive
         incomes_are_negative: Incomes are negative
+        split_columns_hint: Use this when money out and money in have a column each. Set Amount above to the money out column.
+        inflow_label: Money in column
         amount_type_label: Amount type
         select_convention: Select convention
         date_format_label: Date format
@@ -651,6 +665,7 @@ en:
       provider_merchant_diff_row: "%{field}: keeping %{kept}, file has %{imported}"
     errors:
       custom_column_requires_inflow: "Custom column imports require an inflow column to be selected"
+      split_columns_requires_two: Choose two different columns for money out and money in
       interrupted: "The background worker was interrupted before this finished. Imported data was rolled back — you can safely try again."
       presumed_lost: "Marked as failed after the background job was presumed lost. The imported data was rolled back — you can safely try again."
       blank_dates: "Enter a date for every row before publishing."

@@ -226,6 +226,20 @@ Expected areas; refine before building.
 - CSV inference runs on `extract_pdf`'s routes (the feature that reads
   imported files) rather than a new AI feature, so it needs no new setting.
   A CSV imports without AI, so unlike a PDF it needs the user's AI switch.
+- Phase 5b: a file with separate money-out and money-in columns is read by the
+  importer itself (`amount_type_strategy: "split_columns"`, with
+  `amount_col_label` for money out and `inflow_col_label` for money in), not
+  by the model as first planned. Column inference suggests it. The web form
+  sets it; the public API doesn't take `inflow_col_label` yet.
+- Rows the mapping can't read are sent to the model once the configuration is
+  saved (`Import::RowFill`, `FillCsvRowsJob`, `Ai::Generations::FillCsvRows`):
+  a transaction's date and amount, a trade's date and price, never a trade's
+  quantity, whose sign decides buy or sell. An answer is used only when the
+  row prints that value, and only in a cell that is still unread. Filled cells
+  are named in `import_rows.ai_filled` and marked on the clean step until the
+  user edits them.
+- At most 100 unread rows per file go to the model. More than that means the
+  mapping is wrong, and the clean step says so instead.
 - Build on `PdfImport#document_currency_code` (statement currency read from
   the document), from the statement currency fix.
 
@@ -247,8 +261,8 @@ Each phase is one PR.
    terms filling blank loan fields.
 4. **Payslips, bills and receipts** (PR 4): one
    `Ai::Generations::ExtractPaymentDocument` for all three.
-5. **CSV column understanding** (PR 5, columns only; row filling follows as
-   5b). A new `Ai::Generations::InferCsvColumns`
+5. **CSV column understanding** (PR 5: columns; PR 6, phase 5b: separate
+   debit and credit columns, and filling the rows the mapping can't read). A new `Ai::Generations::InferCsvColumns`
    reads headers plus a row sample and returns the data kind, a column→field
    map, date/number format, sign convention (single signed column, debit and
    credit columns, or a type column) and rows to skip, with confidence. It
@@ -270,14 +284,11 @@ Each phase is one PR.
   statements?
 - **Batch upload:** several PDFs at once in the first version?
 - **Excluding a row** in the review: the rows editor can change a row but not
-  drop it, for transactions as for trades. Add a remove action to the shared
+  drop it, for transactions as for trades. A CSV's total or subtotal line
+  therefore still blocks its import. Add a remove action to the shared
   rows editor (phase 6's review screen), or earlier?
 - **ISIN-only positions:** resolve securities by ISIN where the provider
   supports it, so funds without a ticker get adjustments?
-- **CSV row fallback (5b):** rows the mapping cannot parse, and files with
-  separate debit and credit columns (which the importer has no setting for),
-  are filled by the model in batches. Cap how many rows go to the model per
-  file (cost on large files)?
 - **A setting of its own for CSV inference**, instead of sharing
   `extract_pdf` (labelled "PDF import" in AI settings)?
 - **Sample sent to the model:** the first 25 lines, headers included; is sending
@@ -308,6 +319,9 @@ None. OCR and later-phase questions do not block phase 1.
   Phase 5 built on `feature/FR-003-phase-5-csv-columns` (stacked on phase
   4): CSV column inference in the existing CSV import
   (`db/migrate/20261214120000_add_column_inference_to_imports.rb`).
+- 2026-12-26: Phase 5 merged with `main`. Phase 5b built on
+  `feature/FR-003-phase-5b-csv-rows` (stacked on phase 5): two amount columns
+  and row filling (`db/migrate/20261226120000_add_row_fill_to_imports.rb`).
 
 ## Handoff
 

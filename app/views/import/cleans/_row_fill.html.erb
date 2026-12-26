@@ -1,0 +1,31 @@
+<%# locals: (import:) %>
+<%# Only this banner polls: the rows below keep what the user is editing while Sure reads the others. %>
+<% frame_id = dom_id(import, :row_fill) %>
+<% polled = turbo_frame_request_id == frame_id %>
+<% status, filled, left = import.row_fill.values_at("status", "filled", "left") %>
+<%# A poll always gets its frame back, empty once a new configuration ended the filling, so it stops. %>
+<% if status.present? || polled %>
+  <%= turbo_frame_tag frame_id,
+        data: status == "pending" ? { controller: "polling", polling_url_value: import_clean_path(import), polling_interval_value: 3000 } : {} do %>
+    <% if status == "pending" %>
+      <%= render DS::Alert.new(variant: :info, message: t("import.cleans.show.ai_filling")) %>
+    <% elsif status == "done" && filled.to_i.positive? %>
+      <div class="space-y-2">
+        <%= render DS::Alert.new(
+              variant: :success,
+              message: [t("import.cleans.show.ai_filled", count: filled), (t("import.cleans.show.ai_left", count: left) if left.to_i.positive?)].compact.join(" "),
+              live: :polite
+            ) %>
+        <% if params[:view] == "filled" %>
+          <%= render DS::Link.new(text: t("import.cleans.show.ai_show_all"), href: import_clean_path(import), variant: "outline", data: { turbo_frame: "_top" }) %>
+        <% else %>
+          <%= render DS::Link.new(text: t("import.cleans.show.ai_show_filled"), href: import_clean_path(import, view: "filled"), variant: "outline", data: { turbo_frame: "_top" }) %>
+        <% end %>
+      </div>
+    <% elsif status == "too_many" %>
+      <%= render DS::Alert.new(variant: :warning, message: t("import.cleans.show.ai_too_many", count: left)) %>
+    <% elsif status.in?(%w[done failed]) %>
+      <%= render DS::Alert.new(variant: :warning, message: t("import.cleans.show.ai_failed"), live: :polite) %>
+    <% end %>
+  <% end %>
+<% end %>

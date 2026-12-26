@@ -672,4 +672,40 @@ class TransactionImportTest < ActiveSupport::TestCase
     assert_equal "Transaction 1", rows.first.name
     assert_equal "100", rows.first.amount
   end
+
+  test "money out and money in are read from a column each" do
+    rows = split_rows("Date,Out,In,Balance\n2024-01-01,12.50,,100\n2024-01-02,,2500,200\n2024-01-03,0.00,3,1\n2024-01-04,-4,,1\n2024-01-05,,,300\n2024-01-06,1.2.3,5,1\n")
+
+    assert_equal [ 12.5, -2500, -3, -4 ], rows.first(4).map(&:signed_amount), "a negative among positive values is a reversal"
+    assert_equal [ "", "" ], rows.last(2).map(&:amount), "neither the balance nor half of an unreadable row is used"
+  end
+
+  test "a money-out column written with minus signs is still money out" do
+    rows = split_rows("Date,Out,In\n2024-01-01,-12.50,\n2024-01-02,(4.00),\n2024-01-03,,2500\n")
+
+    assert_equal [ 12.5, 4, -2500 ], rows.map(&:signed_amount)
+  end
+
+  test "two amount columns need two different columns, and a template carries both" do
+    @import.assign_attributes(amount_type_strategy: "split_columns", amount_col_label: "Out")
+    assert_not @import.valid?
+    @import.inflow_col_label = "Out"
+    assert_not @import.valid?
+    @import.update!(inflow_col_label: "In")
+
+    other = @import.family.imports.create!(type: "TransactionImport")
+    other.apply_template!(@import)
+    assert_equal %w[split_columns Out In], other.reload.values_at(:amount_type_strategy, :amount_col_label, :inflow_col_label)
+
+    other.apply_template!(@import.family.imports.create!(type: "TransactionImport", amount_col_label: "Amount"))
+    assert_equal [ "signed_amount", "Amount", nil ], other.reload.values_at(:amount_type_strategy, :amount_col_label, :inflow_col_label)
+  end
+
+  private
+    def split_rows(csv)
+      @import.update!(raw_file_str: csv, col_sep: ",", date_col_label: "Date", date_format: "%Y-%m-%d", number_format: "1,234.56",
+                      amount_type_strategy: "split_columns", amount_col_label: "Out", inflow_col_label: "In")
+      @import.generate_rows_from_csv
+      @import.rows.ordered.to_a
+    end
 end

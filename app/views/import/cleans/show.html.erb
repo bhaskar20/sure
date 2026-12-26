@@ -10,6 +10,8 @@
     <p class="text-secondary text-sm"><%= t(".description") %></p>
   </div>
 
+  <%= render "import/cleans/row_fill", import: @import %>
+
   <% if @import.cleaned? %>
     <div class="bg-container border border-tertiary rounded-lg p-3 flex flex-col md:flex-row items-start md:items-center justify-between gap-2 md:gap-0">
       <div class="flex items-center gap-2">

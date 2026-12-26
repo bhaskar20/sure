@@ -15,6 +15,10 @@ class AiSchemasTest < ActiveSupport::TestCase
     Ai::Generations::ExtractBalanceStatement => -> { new(units: [], file: DocumentFile.new(""), family: nil) },
     Ai::Generations::ExtractPaymentDocument => -> { new(units: [], file: DocumentFile.new(""), family: nil, document_type: "bill") },
     Ai::Generations::InferCsvColumns => -> { new(lines: [ "date,amount" ], fields: { "date" => "the date" }, kind: "transactions", family: nil) },
+    Ai::Generations::FillCsvRows => lambda {
+      new(rows: [ { id: 1, cells: [ [ "date", "1 March 24" ] ] } ], fields: %w[date amount], columns: { "date" => "date" },
+          date_format: "%Y-%m-%d", signs: "inflows_positive", family: nil)
+    },
     Ai::Generations::ExtractStatementOverview => -> { new(units: [], file: DocumentFile.new(""), family: nil) },
     Ai::Generations::FillStatementGaps => -> { new(fields: Ai::Generations::FillStatementGaps::FIELDS, text: "", known: {}, liability: false, family: nil) },
     Ai::Generations::ReviewStatementLines => -> { new(lines: [ { id: 1, text: "TRF TOP-UP" } ], family: nil) },

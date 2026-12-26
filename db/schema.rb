@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_21_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_26_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -1404,6 +1404,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_120000) do
     t.jsonb "counterparty_restore", default: {}, null: false
     t.uuid "counterparty_untracked_account_id"
     t.string "original_name"
+    t.string "ai_filled", default: [], null: false, array: true
     t.index ["counterparty_account_id"], name: "index_import_rows_on_counterparty_account_id"
     t.index ["counterparty_entry_id"], name: "index_import_rows_on_counterparty_entry_id"
     t.index ["counterparty_untracked_account_id"], name: "index_import_rows_on_counterparty_untracked_account_id"
@@ -1484,6 +1485,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_120000) do
     t.jsonb "extraction_checks"
     t.uuid "family_id", null: false
     t.uuid "import_session_id"
+    t.string "inflow_col_label"
     t.string "name_col_label"
     t.string "normalized_csv_str"
     t.string "notes_col_label"
@@ -1497,6 +1499,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_120000) do
     t.string "read_with"
     t.jsonb "readback_verification", default: {}, null: false
     t.string "reread_token"
+    t.jsonb "row_fill", default: {}, null: false
     t.integer "rows_count", default: 0, null: false
     t.integer "rows_to_skip", default: 0, null: false
     t.integer "sequence"

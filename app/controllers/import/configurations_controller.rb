@@ -34,6 +34,7 @@ class Import::ConfigurationsController < ApplicationController
       save_choices!(import_params)
       @import.generate_rows_from_csv
       @import.reload.sync_mappings
+      Import::RowFill.start_later(@import, user: Current.user)
 
       redirect_to import_clean_path(@import), notice: t(".success")
     end
@@ -72,6 +73,7 @@ class Import::ConfigurationsController < ApplicationController
       params.fetch(:import, {}).permit(
         :date_col_label,
         :amount_col_label,
+        :inflow_col_label,
         :name_col_label,
         :category_col_label,
         :tags_col_label,
