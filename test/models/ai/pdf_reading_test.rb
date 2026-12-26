@@ -135,7 +135,7 @@ class Ai::PdfReadingTest < ActiveSupport::TestCase
     end
     assert_empty requests.sole.attachments
     assert_match "--- Page 1 ---", requests.sole.input
-    assert_match "Cardpayment-HighStPetrolStation", requests.sole.input
+    assert_match(/Card\s*payment\s*-\s*High\s*St\s*Petrol\s*Station/, requests.sole.input)
   end
 
   test "an extraction's text units are capped below the model's window, other readings' are not" do

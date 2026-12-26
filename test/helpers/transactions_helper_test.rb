@@ -11,6 +11,19 @@ class TransactionsHelperTest < ActionView::TestCase
     OpenStruct.new(extra: extra)
   end
 
+  test "transfer subtitle names the account not in Sure on the other side" do
+    untracked = families(:dylan_family).own_untracked_accounts.create!(name: "Old savings")
+    label = t("transactions.transaction.untracked_account", name: untracked.name)
+    account = accounts(:depository)
+
+    { 100 => "→", -100 => "←" }.each do |amount, arrow|
+      entry = create_transaction(account: account, amount: amount, kind: "funds_movement")
+      entry.transaction.update!(own_untracked_account: untracked)
+
+      assert_equal "#{t("transactions.show.transfer")} • #{account.name} #{arrow} #{label}", transaction_transfer_subtitle(entry)
+    end
+  end
+
   test "reconcile filter is hidden unless manual reconciliation is enabled" do
     Current.session = Session.create!(user: users(:family_admin))
 
