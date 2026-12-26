@@ -1,0 +1,6 @@
+This is a <%= kind %> export. Fields to map:
+<% fields.each do |field, description| %>- `<%= field %>`: <%= description %>
+<% end %>
+The file's first lines, numbered:
+<% lines.each_with_index do |line, index| %><%= index + 1 %>: <%= line %>
+<% end %>

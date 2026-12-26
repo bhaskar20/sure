@@ -31,6 +31,7 @@
     </div>
 
     <div class="mx-auto max-w-lg space-y-4">
+      <%= render "import/configurations/column_inference", import: @import %>
       <%= render partial: permitted_import_configuration_path(@import), locals: { import: @import } %>
       <%= render "imports/table", headers: @import.csv_headers, rows: @import.csv_sample, caption: t(".sample_caption") %>
     </div>

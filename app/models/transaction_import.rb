@@ -143,6 +143,10 @@ class TransactionImport < Import
     end
   end
 
+  def recognized_csv?
+    sure_export_csv?(raw_file_str, col_sep)
+  end
+
   # A template from another bank's file would bring its own sign, formats,
   # column names and skipped rows, none of which fit a Sure export.
   def apply_template!(import_template)

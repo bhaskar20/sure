@@ -41,6 +41,16 @@ class Import::UploadsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "CSV uploaded successfully.", flash[:notice]
   end
 
+  test "an upload with no template asks the model what the columns are" do
+    use_ai_routes(extract_pdf: %w[gpu/qwen3-8b])
+
+    assert_enqueued_with(job: InferCsvColumnsJob) do
+      patch import_upload_url(@import), params: { import: { raw_file_str: "Datum;Betrag\n01.03.2024;12,50\n", col_sep: ";" } }
+    end
+
+    assert_equal "pending", @import.reload.column_inference["status"]
+  end
+
   test "uploads valid csv by file" do
     patch import_upload_url(@import), params: {
       import: {
