@@ -108,6 +108,28 @@ class PdfImport::InvestmentRowsTest < ActiveSupport::TestCase
     assert_empty tickers
   end
 
+  test "a position found by ISIN is left out when the statement or account hints it is already there" do
+    vwce = { listings: [ listing("VWCE", "XETR") ], isin: "IE00BK5BQT80", name: "World fund" }
+    @account.holdings.delete_all
+    @import.update!(account: @account)
+
+    read(holdings: [ holding(nil, 10).merge(vwce) ], trades: [ trade("2024-03-10", "buy", nil, 10) ])
+    assert_equal [ nil ], tickers, "a purchase that names no security may be this one"
+
+    read(holdings: [ holding("VWRA", 10).merge(name: "World Fund"), holding(nil, 10).merge(vwce) ], trades: [])
+    assert_equal [ "VWRA" ], tickers, "the same name"
+
+    read(holdings: [ holding(nil, 10).merge(vwce) ], trades: [ trade("2024-03-10", "dividend", "VWCE", nil, amount: 5).merge(isin: "US0378331005") ])
+    assert_equal [ "VWCE" ], tickers, "the ticker belongs to another ISIN here"
+
+    @account.holdings.create!(security: securities(:aapl), date: Date.new(2024, 6, 1), qty: 10, price: 100, amount: 1000, currency: "USD")
+    read(holdings: [ holding(nil, 10).merge(vwce) ], trades: [])
+    assert_empty tickers, "first held after the statement"
+
+    read(holdings: [ holding("VWRA", 12).merge(ticker_from_isin: true) ], trades: [])
+    assert_empty tickers, "the account's holding isn't explained"
+  end
+
   test "a position listed by ticker and again by ISIN is adjusted once" do
     @import.update!(account: @account)
     read(holdings: [ holding("AAPL", 15), holding(nil, 15).merge(listings: [ listing("AAPL", "XNAS") ]) ], trades: [])
