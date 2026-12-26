@@ -6,7 +6,7 @@
 | Priority | P1 |
 | Owner | claude-fr-003 |
 | Branch | `feature/FR-003-pdf-document-extraction` |
-| PR | [#19](https://github.com/bhaskar20/sure/pull/19) (phase 1), [#21](https://github.com/bhaskar20/sure/pull/21) (phase 2), [#22](https://github.com/bhaskar20/sure/pull/22) (phase 3), [#23](https://github.com/bhaskar20/sure/pull/23) (phase 4), [#24](https://github.com/bhaskar20/sure/pull/24) (phase 5), [#26](https://github.com/bhaskar20/sure/pull/26) (phase 5b), [#28](https://github.com/bhaskar20/sure/pull/28) (phase 6) |
+| PR | [#19](https://github.com/bhaskar20/sure/pull/19) (phase 1), [#21](https://github.com/bhaskar20/sure/pull/21) (phase 2), [#22](https://github.com/bhaskar20/sure/pull/22) (phase 3), [#23](https://github.com/bhaskar20/sure/pull/23) (phase 4), [#24](https://github.com/bhaskar20/sure/pull/24) (phase 5), [#26](https://github.com/bhaskar20/sure/pull/26) (phase 5b), [#28](https://github.com/bhaskar20/sure/pull/28) (phase 6), [#29](https://github.com/bhaskar20/sure/pull/29) (review fixes) |
 | Depends on | — |
 
 ## Problem
@@ -344,6 +344,9 @@ None. OCR and later-phase questions do not block phase 1.
 - 2026-12-26: Phase 5b merged. Phase 6 built on
   `feature/FR-003-phase-6-review`
   (`db/migrate/20261226150000_add_excluded_and_source_page_to_import_rows.rb`).
+- 2026-12-26: Phase 6 merged. Review fixes built on
+  `fix/import-review-data-loss`; the open choices decided and built on
+  `feature/FR-003-open-choices` (stacked on it, no migration).
 
 ## Handoff
 
