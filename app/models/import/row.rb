@@ -62,6 +62,8 @@ class Import::Row < ApplicationRecord
       (ai_filled.include?(key.to_s) && shown.key?(key.to_s) && shown[key.to_s].to_s == value.to_s) || (value.blank? && self[key].nil?)
     end
     assign_attributes(changes)
+    # A PDF row's exchange came with the ticker found for its ISIN, and the review doesn't show it.
+    self.exchange_operating_mic = nil if ticker_changed? && import.is_a?(PdfImport)
     self.ai_filled -= changed   # a cell the user changed is theirs
     save!(validate: false)
     import.sync_mappings

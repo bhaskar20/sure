@@ -9,7 +9,7 @@ class Ai::Generations::InferCsvColumnsTest < ActiveSupport::TestCase
   end
 
   test "sends the numbered lines and the fields to map, and reads the mapping" do
-    requests = stub_ai(:extract_pdf, returns: { header_line: 2, columns: { date: "Buchungstag", amount: "Betrag" }, date_format: "%d.%m.%Y",
+    requests = stub_ai(:read_csv, returns: { header_line: 2, columns: { date: "Buchungstag", amount: "Betrag" }, date_format: "%d.%m.%Y",
                                                 number_format: "1.234,56", amount_sign: "inflows_positive", inflow_value: nil, confidence: 0.8 })
 
     result = Ai::Generations::InferCsvColumns.new(lines: [ "Konto 123", "Buchungstag;Betrag", "01.03.2024;-12,50" ],
@@ -33,7 +33,7 @@ class Ai::Generations::InferCsvColumnsTest < ActiveSupport::TestCase
   end
 
   test "a date format the importer doesn't know is dropped" do
-    stub_ai(:extract_pdf, returns: { header_line: 1, columns: {}, date_format: "%Y-%d-%m", number_format: nil, amount_sign: nil,
+    stub_ai(:read_csv, returns: { header_line: 1, columns: {}, date_format: "%Y-%d-%m", number_format: nil, amount_sign: nil,
                                      inflow_value: nil, confidence: 0.5 })
 
     result = Ai::Generations::InferCsvColumns.new(lines: [ "a" ], fields: {}, kind: "bank or card transactions", family: @family).call

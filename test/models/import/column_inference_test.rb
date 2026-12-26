@@ -48,7 +48,7 @@ class Import::ColumnInferenceTest < ActiveSupport::TestCase
 
     @import.column_inference = { "status" => "pending", "token" => "t" }
     @import.clear_changes_information
-    stub_ai(:extract_pdf, raises: Ai::Error::InvalidOutput.new("bad"))
+    stub_ai(:read_csv, raises: Ai::Error::InvalidOutput.new("bad"))
     infer
     assert_equal "newer", @import.reload.column_inference["token"]
   end
@@ -107,7 +107,7 @@ class Import::ColumnInferenceTest < ActiveSupport::TestCase
   end
 
   test "a busy model leaves the import waiting, and an unexpected error doesn't" do
-    stub_ai(:extract_pdf, raises: Ai::Error::Busy.new)
+    stub_ai(:read_csv, raises: Ai::Error::Busy.new)
     assert_raises(Ai::Error::Busy) { infer }
     assert_equal "pending", @import.reload.column_inference["status"]
 
@@ -138,7 +138,7 @@ class Import::ColumnInferenceTest < ActiveSupport::TestCase
 
   test "a model that fails on a file shorter than the rows to skip still ends the wait" do
     @import.update_columns(rows_to_skip: 99)
-    stub_ai(:extract_pdf, raises: Ai::Error::InvalidOutput.new("bad"))
+    stub_ai(:read_csv, raises: Ai::Error::InvalidOutput.new("bad"))
 
     infer
 
@@ -182,7 +182,7 @@ class Import::ColumnInferenceTest < ActiveSupport::TestCase
   end
 
   test "a failed reading is recorded and logged, and changes nothing" do
-    stub_ai(:extract_pdf, raises: Ai::Error::InvalidOutput.new("bad"))
+    stub_ai(:read_csv, raises: Ai::Error::InvalidOutput.new("bad"))
 
     infer
 
@@ -206,7 +206,7 @@ class Import::ColumnInferenceTest < ActiveSupport::TestCase
     def start = Import::ColumnInference.start_later(@import, user: users(:family_admin))
 
     def answer(columns:, amount_sign:, inflow_value: nil, header_line: 2)
-      stub_ai(:extract_pdf, returns: { header_line:, columns:, date_format: "%d.%m.%Y", number_format: "1.234,56",
+      stub_ai(:read_csv, returns: { header_line:, columns:, date_format: "%d.%m.%Y", number_format: "1.234,56",
                                        amount_sign:, inflow_value:, confidence: 0.9 })
     end
 end

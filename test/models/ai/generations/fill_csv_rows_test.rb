@@ -6,7 +6,7 @@ class Ai::Generations::FillCsvRowsTest < ActiveSupport::TestCase
   setup { use_ai_routes(extract_pdf: %w[gpu/qwen3-8b]) }
 
   test "sends each row's cells with the mapped columns, and reads the answers by row number" do
-    requests = stub_ai(:extract_pdf, returns: { rows: [ { id: "7", date: "2024-03-01", amount: "12.5", direction: "sideways" } ] })
+    requests = stub_ai(:read_csv, returns: { rows: [ { id: "7", date: "2024-03-01", amount: "12.5", direction: "sideways" } ] })
 
     value = generation(signs: "split_columns", columns: { "date" => "Day", "amount" => "Out", "inflow" => "In" }).call!
 
@@ -18,7 +18,7 @@ class Ai::Generations::FillCsvRowsTest < ActiveSupport::TestCase
   end
 
   test "a trade is asked for its price and no direction" do
-    requests = stub_ai(:extract_pdf, returns: { rows: [ { id: 7, date: nil, price: 3 } ] })
+    requests = stub_ai(:read_csv, returns: { rows: [ { id: 7, date: nil, price: 3 } ] })
 
     generation(fields: %w[date price], signs: nil).call!
 

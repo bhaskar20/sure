@@ -149,6 +149,9 @@ module Security::Provided
       rank_search_results(all_results, symbol, country_code).first(MAX_SEARCH_RESULTS)
     end
 
+    # True for a well-formed ISIN, its check digit included.
+    def isin?(value) = isin_query?(value.to_s)
+
     # The registry key of a provider instance, e.g. "twelve_data".
     def provider_key_for(provider_instance)
       provider_instance.class.name.demodulize.underscore

@@ -105,6 +105,14 @@ class Import::RowsControllerTest < ActionDispatch::IntegrationTest
     assert_nil row.reload.rule_group
   end
 
+  test "changing the ticker of a PDF row drops the exchange found for the old one" do
+    row = imports(:pdf_with_rows).rows.build(source_row_number: 99, currency: "USD", ticker: "VWCE", exchange_operating_mic: "XETR").tap { _1.save!(validate: false) }
+
+    patch import_row_path(row.import, row), params: { import_row: { ticker: "VWRA" }, shown: { ticker: "VWCE" } }
+
+    assert_equal [ "VWRA", nil ], row.reload.values_at(:ticker, :exchange_operating_mic)
+  end
+
   test "a PDF row's kind can't be changed" do
     import = imports(:pdf_with_rows)
     row = import.rows.build(source_row_number: 99, currency: "USD").tap { _1.save!(validate: false) }

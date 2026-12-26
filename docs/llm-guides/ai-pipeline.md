@@ -106,8 +106,8 @@ flowchart LR
   (`users.ai_enabled`); a `family` feature needs `Family#ai_consented?`, which until families
   record consent means a family admin turned that switch on. Uploading a PDF for import is itself
   the request, so `extract_pdf`, and `embed` asked with no user (the upload's search copy), need
-  no switch. Reading an uploaded CSV's columns, and the rows they don't fit, runs on `extract_pdf` too, but a CSV imports without
-  AI, so `Import::ColumnInference` checks the user's switch itself. A background run without the family's consent fails with `no_family_consent` (the
+  no switch. Reading an uploaded CSV's columns, and the rows they don't fit, is `read_csv`, on `extract_pdf`'s routes. A CSV imports without
+  AI, so it needs the user's switch, which `Import::ColumnInference` checks before it queues the jobs. A background run without the family's consent fails with `no_family_consent` (the
   generation raises `Ai::Error::Unavailable`), so a rule run says why it changed nothing.
 - **An AI tool declares its feature** (`ai_feature :extract_pdf` on an `Assistant::Function`), so
   chat and MCP list it only while the feature is available.
@@ -120,6 +120,7 @@ flowchart LR
 | `chat` | interactive | tools, streaming | Chat (user) | Your chat messages; The financial data the assistant looks up to answer; The text of statements stored in your vault |
 | `bill_setup` | interactive | structured_output | Bills (user) | Transaction dates; Transaction amounts; Transaction names; Your category names; The bill's current settings |
 | `extract_pdf` | prompt | generation: structured_output; ocr: ocr | PDF import (user) | The document you upload |
+| `read_csv` | prompt | generation: structured_output; ocr: ocr | CSV import (user) | The first 25 lines of the CSV you upload, and the rows its columns don't fit |
 | `embed` | prompt | embedding | Documents (user) | Your uploaded documents, as whole files to a vector store or as text chunks to an embedding model |
 | `search_documents` | interactive | embedding | Documents (user) | Your search text |
 | `categorize` | background | generation: structured_output; judgement: judge | Categories (family) | Transaction names; Transaction notes; Transaction amounts; Whether each transaction is income or an expense; Merchant names; Your category names |

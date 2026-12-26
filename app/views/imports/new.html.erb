@@ -152,6 +152,7 @@
             <% if (params[:type].nil? || params[:type].in?(%w[DocumentImport PdfImport])) && @document_upload_extensions.any? %>
               <li>
                 <%= styled_form_with url: imports_path, scope: :import, multipart: true, class: "w-full", data: { turbo_frame: "_top", controller: "auto-submit-form" } do |form| %>
+                  <% pdf_import = @document_upload_extensions.include?(".pdf") && ai_feature_available?(:extract_pdf) %>
                   <%= form.hidden_field :type, value: "DocumentImport" %>
                   <label class="flex items-center justify-between p-4 group cursor-pointer w-full">
                     <div class="flex items-center gap-2">
@@ -166,13 +167,16 @@
                         </span>
                         <span class="text-xs text-secondary">
                           <%= t(".import_file_description") %>
+                          <% if pdf_import %>
+                            <span class="block"><%= t(".import_file_batch", count: Import::MAX_PDF_BATCH) %></span>
+                          <% end %>
                         </span>
                       </div>
                     </div>
                     <%= icon("chevron-right") %>
-                    <%= form.file_field :import_file, accept: @document_upload_extensions.join(","), class: "hidden", data: { auto_submit_form_target: "auto", autosubmit_trigger_event: "change" } %>
+                    <%= form.file_field :import_file, multiple: pdf_import, accept: @document_upload_extensions.join(","), class: "hidden", data: { auto_submit_form_target: "auto", autosubmit_trigger_event: "change" } %>
                   </label>
-                  <% if @document_upload_extensions.include?(".pdf") && ai_feature_available?(:extract_pdf) %>
+                  <% if pdf_import %>
                     <%# Read as, per upload: chosen before the file, which submits the form. %>
                     <div class="px-4 pb-3">
                       <%= form.select :read_as, pdf_read_as_options, { label: t("imports.pdf_import.read_as.label") } %>

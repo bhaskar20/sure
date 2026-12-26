@@ -91,7 +91,7 @@ class Assistant::Function::ImportBankStatement < Assistant::Function
     read_as = params["read_as"].presence_in(PdfImport::READ_AS) || "auto"   # omitted is Auto, as the tool says
     # The tool runs inside a job, never a web request, so an image-only PDF may be read by local OCR.
     file = DocumentFile.new(pdf_import.pdf_file_content, filename: pdf_import.pdf_filename, ocr: true)
-    reading = Ai::PdfReading.new(file:, family:, user:)
+    reading = Ai::PdfReading.new(file:, family:, user:, max_pages: PdfImport::MAX_PAGES)
     outcome = reading.extract(
       read_as: read_as.to_sym,
       start: PdfImport.last_passing_way(account:, model: reading.model&.name),

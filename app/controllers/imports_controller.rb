@@ -117,7 +117,10 @@ class ImportsController < ApplicationController
   end
 
   def create
-    file = import_params[:import_file]
+    files = uploaded_files
+    return create_pdf_batch(files) if files.many?
+
+    file = files.first
 
     if file.present? && document_upload_request?
       create_document_import(file)
@@ -242,8 +245,11 @@ class ImportsController < ApplicationController
     end
 
     def import_params
-      params.require(:import).permit(:import_file, :read_as)
+      params.require(:import).permit(:import_file, :read_as, import_file: [])
     end
+
+    # The document upload can send several files; every other form sends one.
+    def uploaded_files = Array.wrap(import_params[:import_file]).compact_blank
 
     def reject_guest_family_config_import!
       type = @import ? @import.type : params.dig(:import, :type).to_s
@@ -299,16 +305,47 @@ class ImportsController < ApplicationController
 
     def create_pdf_import(file)
       return redirect_to new_import_path, alert: t("accounts.not_authorized") unless AccountStatement.statement_manager?(Current.user)
-      return redirect_to new_import_path, alert: t("imports.create.pdf_too_large", max_size: Import::MAX_PDF_SIZE / 1.megabyte) if file.size > Import::MAX_PDF_SIZE
+
+      pdf_import, error = start_pdf_import(file)
+      return redirect_to new_import_path, alert: error if error
+
+      redirect_to import_path(pdf_import), notice: t("imports.create.pdf_processing")
+    end
+
+    # One import per PDF, each read and reviewed on its own. A file that can't be added is named and
+    # doesn't stop the others.
+    def create_pdf_batch(files)
+      return redirect_to new_import_path, alert: t("accounts.not_authorized") unless AccountStatement.statement_manager?(Current.user)
+
+      availability = Ai.availability(:extract_pdf, family: Current.family, user: Current.user)
+      return redirect_to new_import_path, alert: availability.message_for(Current.user) unless availability.available?
+      return redirect_to new_import_path, alert: t("imports.create.batch_too_many", count: Import::MAX_PDF_BATCH) if files.size > Import::MAX_PDF_BATCH
+      return redirect_to new_import_path, alert: t("imports.create.batch_only_pdfs") unless files.all? { valid_pdf_file?(_1) }
+
+      results = files.map { |file| [ file, *start_pdf_import(file) ] }
+      # A file imported before opens its earlier import when it's uploaded alone; here it's named.
+      failed = results.filter_map do |file, _, error, queued|
+        reason = error || (t("imports.create.batch_not_queued") unless queued)
+        "#{file.original_filename} (#{reason})" if reason
+      end
+      started = results.select { |_, _, _, queued| queued }
+      flash[:alert] = t("imports.create.batch_failed", files: failed.join("; ").truncate(500)) if failed.any?
+      return redirect_to new_import_path if started.empty?
+
+      redirect_to imports_path, notice: t("imports.create.batch_processing", count: started.size)
+    end
+
+    # The import made from the file and nil, or nil and why there is none; then whether its reading was queued.
+    def start_pdf_import(file)
+      return nil, t("imports.create.pdf_too_large", max_size: Import::MAX_PDF_SIZE / 1.megabyte) if file.size > Import::MAX_PDF_SIZE
 
       pdf_import = PdfImport.create_from_upload!(family: Current.family, file: file, user: Current.user,
                                                  read_as: import_params[:read_as])
-      pdf_import.process_with_ai_later
-      redirect_to import_path(pdf_import), notice: t("imports.create.pdf_processing")
+      [ pdf_import, nil, pdf_import.process_with_ai_later ]
     rescue AccountStatement::DuplicateUploadError
-      redirect_to new_import_path, alert: t("imports.create.duplicate_pdf_unavailable")
+      [ nil, t("imports.create.duplicate_pdf_unavailable") ]
     rescue AccountStatement::InvalidUploadError
-      redirect_to new_import_path, alert: t("imports.create.invalid_pdf")
+      [ nil, t("imports.create.invalid_pdf") ]
     end
 
     def create_document_import(file)

@@ -59,7 +59,7 @@ class Import::ColumnInference
     # A CSV imports without AI, so unlike a PDF its upload doesn't ask for it: the user's own
     # AI switch decides whether the file's first lines go to a model.
     def enabled?(import, user:)
-      KINDS.key?(import.type) && !!user&.ai_enabled && Ai.available?(:extract_pdf, family: import.family, user:)
+      KINDS.key?(import.type) && !!user&.ai_enabled && Ai.available?(:read_csv, family: import.family, user:)
     end
 
     private
