@@ -6,7 +6,7 @@
 | Priority | P1 |
 | Owner | claude-fr-003 |
 | Branch | `feature/FR-003-pdf-document-extraction` |
-| PR | [#19](https://github.com/bhaskar20/sure/pull/19) (phase 1), [#21](https://github.com/bhaskar20/sure/pull/21) (phase 2), [#22](https://github.com/bhaskar20/sure/pull/22) (phase 3), [#23](https://github.com/bhaskar20/sure/pull/23) (phase 4), [#24](https://github.com/bhaskar20/sure/pull/24) (phase 5), [#26](https://github.com/bhaskar20/sure/pull/26) (phase 5b) |
+| PR | [#19](https://github.com/bhaskar20/sure/pull/19) (phase 1), [#21](https://github.com/bhaskar20/sure/pull/21) (phase 2), [#22](https://github.com/bhaskar20/sure/pull/22) (phase 3), [#23](https://github.com/bhaskar20/sure/pull/23) (phase 4), [#24](https://github.com/bhaskar20/sure/pull/24) (phase 5), [#26](https://github.com/bhaskar20/sure/pull/26) (phase 5b), [#28](https://github.com/bhaskar20/sure/pull/28) (phase 6) |
 | Depends on | — |
 
 ## Problem
@@ -334,8 +334,8 @@ None. OCR and later-phase questions do not block phase 1.
 - 2026-12-26: Phase 5 merged with `main`. Phase 5b built on
   `feature/FR-003-phase-5b-csv-rows` (stacked on phase 5): two amount columns
   and row filling (`db/migrate/20261226120000_add_row_fill_to_imports.rb`).
-- 2026-12-26: Phase 6 built on `feature/FR-003-phase-6-review` (stacked on
-  phase 5b)
+- 2026-12-26: Phase 5b merged. Phase 6 built on
+  `feature/FR-003-phase-6-review`
   (`db/migrate/20261226150000_add_excluded_and_source_page_to_import_rows.rb`).
 
 ## Handoff
