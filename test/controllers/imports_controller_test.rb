@@ -427,14 +427,14 @@ class ImportsControllerTest < ActionDispatch::IntegrationTest
     import = imports(:pdf_processed)
     import.pdf_file.attach(io: StringIO.new(file_fixture("imports/sample_bank_statement.pdf").binread),
                            filename: "sample_bank_statement.pdf", content_type: "application/pdf")
-    import.update!(status: :complete, document_type: "payslip", ai_summary: "March payslip",
+    import.update!(status: :complete, document_type: "financial_document", ai_summary: "A tax summary",
                    document_data_kinds: %w[income balances])
 
     get import_url(import)
 
     assert_response :success
     assert_includes response.body, I18n.t("imports.pdf_import.data_kinds_label")
-    assert_includes response.body, I18n.t("imports.document_types.payslip")
+    assert_includes response.body, I18n.t("imports.document_types.financial_document")
     assert_includes response.body, ERB::Util.html_escape(I18n.t("imports.pdf_import.data_kinds_not_imported", kinds: "income and balances"))
   end
 
@@ -471,6 +471,22 @@ class ImportsControllerTest < ActionDispatch::IntegrationTest
     assert_includes response.body, I18n.t("imports.pdf_import.balance.label.loan_statement")
     assert_includes response.body, "$245,000.00"
     assert_includes response.body, I18n.t("imports.pdf_import.balance.review")
+  end
+
+  test "a bill waiting for review summarizes it and needs no account" do
+    import = imports(:pdf_processed)
+    import.pdf_file.attach(io: StringIO.new(file_fixture("imports/sample_bank_statement.pdf").binread),
+                           filename: "sample_bank_statement.pdf", content_type: "application/pdf")
+    import.update!(status: :pending, document_type: "bill", date_format: "%Y-%m-%d", account: nil, extracted_data: { "document" => {} })
+    import.rows.create!(source_row_number: 1, resource_type: PdfImport::BILL_ROW, date: "2024-03-20", amount: "84.2", name: "City Power",
+                        entity_type: "monthly", currency: "USD")
+
+    get import_url(import)
+
+    assert_response :success
+    assert_includes response.body, "City Power"
+    assert_includes response.body, I18n.t("imports.pdf_import.bill.no_account")
+    assert_includes response.body, I18n.t("imports.pdf_import.bill.publish")
   end
 
   test "a processed pdf import with no core data shows no data section" do
